@@ -521,7 +521,7 @@ vcov.glmmTMB <- function(object, full = FALSE, include_nonest = TRUE,
           ## an internal parameter such as "psi2", or the theta names of
           ## a dispersion-model random effect), and `res[nl, nl]` would
           ## then fill the first row carrying that name
-          ep <- est_positions(fullNameList, estNameList)
+          ep <- est_positions(object, fullNameList)
           res[ep, ep] <- covF
       }
       ## end if (full)
@@ -726,45 +726,20 @@ printDispersion <- function(ff,s) {
          mapped = ncol(A) < p_X || any(diag(A) != 1))
 }
 
-## names of the estimated fixed-effect parameters of a component, in the
-## order TMB uses for them (bread(), estfun()): each is named after the
-## first coefficient it belongs to (coefficients tied via 'map' share one
-## parameter); coefficients fixed via 'map' or dropped have none
-.beta_est_names <- function(object, component = "cond") {
-    sp <- .beta_spaces(object, component)
-    sp$names_X[max.col(t(sp$A), ties.method = "first")]
-}
-
-## names of all estimated parameters, in the order TMB uses for them
-## (bread(full = TRUE), estfun(full = TRUE)): getParnames() of the
-## estimated parameters, with the fixed-effect blocks named as in
-## .beta_est_names() and the theta/psi blocks in the same way (TMB
-## orders them by map level too, each named after the first parameter
-## it maps); 'default' if the result does not have length 'n'
-.est_parnames <- function(object, n, default) {
+## names of the estimated parameters, in the order TMB uses for them
+## (bread(), estfun()): getParnames() with include_mapped = FALSE and
+## include_dropped = FALSE, which lists a mapped block by map level and
+## names parameters tied via 'map' after the first element they map; with
+## full = FALSE only the conditional fixed effects. A fixed-effect block
+## with nothing estimated has no names (getParnames() gives the
+## placeholder "disp~" for a dispformula without fixed effects)
+.est_parnames <- function(object, full = TRUE) {
     nl <- getParnames(object, full = TRUE, include_mapped = FALSE,
                       include_dropped = FALSE)
     for (cmp in c("cond", "zi", "disp")) {
-        e <- .beta_est_names(object, cmp)
-        if (length(e) == 0L) {
-            ## nothing estimated (getParnames() gives "disp~" for a
-            ## dispformula without fixed effects)
-            nl[[cmp]] <- character(0)
-        } else if (length(e) == length(nl[[cmp]])) {
-            nl[[cmp]] <- if (cmp == "cond") e else paste(cmp, e, sep = "~")
-        }
+        if (.beta_spaces(object, cmp)$p_est == 0L) nl[[cmp]] <- character(0)
     }
-    map <- object$obj$env$map
-    fl <- getParnames(object, full = TRUE, include_dropped = FALSE)
-    for (p in intersect(names(map), c("theta", "thetazi", "thetadisp", "psi"))) {
-        mp <- as.integer(map[[p]])
-        lev <- sort(unique(mp[!is.na(mp)]))
-        if (length(fl[[p]]) == length(mp) && length(nl[[p]]) == length(lev)) {
-            nl[[p]] <- fl[[p]][match(lev, mp)]
-        }
-    }
-    nms <- unlist(nl, use.names = FALSE)
-    if (length(nms) == n) nms else default
+    if (full) unlist(nl, use.names = FALSE) else nl[["cond"]]
 }
 
 ## A %*% V_est %*% t(A): lift an estimated-space covariance matrix to the
@@ -1332,6 +1307,18 @@ confint.glmmTMB <- function (object, parm = NULL, level = 0.95,
         }
     }
 
+    ## uniroot and profile intervals: put the positions of the estimated
+    ## parameters (getParms(), in the order TMB estimates them) in
+    ## coefficient order, as for the Wald rows; a numeric 'parm' and
+    ## several names keep the order given
+    coef_order <- function(p) {
+        if (!is.null(parm0) && !(is.character(parm0) && length(parm0) == 1L)) {
+            return(p)
+        }
+        ep <- est_positions(object, getParnames(object, full = TRUE))
+        p[order(ep[p])]
+    }
+
     wald_comp <- function(component) {
         vv <- vcov(object, include_nonest = include_nonest)[[component]]
         cf <- fixef(object)[[component]]
@@ -1464,6 +1451,20 @@ confint.glmmTMB <- function (object, parm = NULL, level = 0.95,
             ci[mapped, 1:2] <- NA_real_
         }
         
+        ## the fixed-effect rows follow vcov(include_nonest = FALSE), in
+        ## the order TMB estimates the parameters (by the levels of a
+        ## 'map'): 'perm' puts each component's rows in coefficient order.
+        ## getParms() positions (from a character 'parm') index the rows
+        ## before this reordering, a numeric 'parm' the rows after it
+        perm <- seq_len(nrow(ci))
+        for (cmp in c("cond", "zi", "disp")) {
+            k <- match(rownames(ci),
+                       paste(cmp, names(fixef(object)[[cmp]]), sep = "."))
+            i <- which(!is.na(k))
+            perm[i] <- i[order(k[i])]
+        }
+        new_row <- order(perm)
+
         ## now get selected parameters
         if (!is.null(parm)) {
             if (!is.null(ord_sel)) {
@@ -1488,7 +1489,9 @@ confint.glmmTMB <- function (object, parm = NULL, level = 0.95,
                     stop("parameters not in the selected component(s): ",
                          paste(parm0[bad], collapse = ", "))
                 }
-                parm <- unlist(rows)
+                ## each element (a keyword may select several rows) in
+                ## coefficient order
+                parm <- unlist(lapply(rows, function(r) sort(new_row[r])))
             } else if (is.character(parm0) &&
                        any(lengths(object$modelInfo$reStruc) > 0) &&
                        any(parm %in% psi_block_pos(object, include_nonest))) {
@@ -1498,9 +1501,15 @@ confint.glmmTMB <- function (object, parm = NULL, level = 0.95,
                 stop("selecting the family parameter by name in Wald",
                      " intervals is not supported for this family in models",
                      " with random effects")
+            } else if (is.character(parm0)) {
+                parm <- new_row[parm]
+                ## a keyword ("beta_", ...) selects its rows in coefficient
+                ## order; several names keep the order given
+                if (length(parm0) == 1L) parm <- sort(parm)
             }
-            ci <- ci[parm, , drop=FALSE]
+            ci <- ci[perm, , drop = FALSE][parm, , drop = FALSE]
         } else {
+            ci <- ci[perm, , drop = FALSE]
             ## drop residual std dev/trivial dispersion parameter
             if (!full) {
                 ci <- ci[rownames(ci) != "sigma",, drop=FALSE]
@@ -1509,7 +1518,7 @@ confint.glmmTMB <- function (object, parm = NULL, level = 0.95,
 
         ## end Wald method
     } else if (method=="uniroot") {
-        parm <- getParms(parm0, object, full, include_nonest = FALSE)
+        parm <- coef_order(getParms(parm0, object, full, include_nonest = FALSE))
         if (isREML(object)) stop("can't compute profiles for REML models at the moment (sorry)")
         ## FIXME: allow greater flexibility in specifying different
         ##  ranges, etc. for different parameters
@@ -1556,7 +1565,7 @@ confint.glmmTMB <- function (object, parm = NULL, level = 0.95,
         }
     }
     else {  ## profile CIs
-        parm <- getParms(parm0, object, full, include_nonest = FALSE)
+        parm <- coef_order(getParms(parm0, object, full, include_nonest = FALSE))
         pp <- profile(object, parm=parm, level_max=level,
                       parallel=parallel,ncpus=ncpus, cl=cl,
                       ...)
@@ -2283,20 +2292,19 @@ bread.glmmTMB <- function(x, full = FALSE, rawnames = FALSE, ...) {
     
     ## the estimated parameters, in the order TMB uses for them, as
     ## estfun() does (the default vcov() follows the coefficients and has
-    ## rows for coefficients fixed via 'map' or dropped)
+    ## rows for coefficients fixed via 'map' or dropped); its rows are
+    ## named as in .est_parnames()
     res <- vcov(x, full = full, include_nonest = FALSE)
     if (full) {
-        parnames <- if (rawnames) names(x$fit$par) else
-            .est_parnames(x, nrow(res), unname(rownames(res)))
+        parnames <- if (rawnames) names(x$fit$par) else .est_parnames(x)
         rownames(res) <- colnames(res) <- parnames
         res
     } else {
         res_cond <- res$cond
-        if (is.null(res_cond)) res_cond <- matrix(numeric(0), 0, 0)
-        ## the reduced matrix carries the coefficient names in coefficient
-        ## order; name each estimated parameter after its first coefficient
-        nm <- .beta_est_names(x, "cond")
-        dimnames(res_cond) <- list(nm, nm)
+        if (is.null(res_cond)) {
+            res_cond <- matrix(numeric(0), 0, 0,
+                               dimnames = list(character(0), character(0)))
+        }
         if (rawnames) rownames(res_cond) <- colnames(res_cond) <- rep("beta", nrow(res_cond))
         res_cond
     }
@@ -2426,10 +2434,9 @@ estfun.glmmTMB <- function(x, full = FALSE, cluster = getGroups(x), rawnames = F
     if (!full) {
         beta_inds <- which(names(x$fit$par) == "beta")
         cluster_score_vectors <- cluster_score_vectors[, beta_inds, drop = FALSE]
-        if (!rawnames) colnames(cluster_score_vectors) <- .beta_est_names(x, "cond")
+        if (!rawnames) colnames(cluster_score_vectors) <- .est_parnames(x, full = FALSE)
     } else if (!rawnames) {
-        colnames(cluster_score_vectors) <-
-            .est_parnames(x, ncol(cluster_score_vectors), names(x$fit$par))
+        colnames(cluster_score_vectors) <- .est_parnames(x)
     }
     cluster_score_vectors
 }

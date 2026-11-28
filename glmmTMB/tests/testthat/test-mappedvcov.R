@@ -155,6 +155,17 @@ test_that("a map that permutes beta or theta keeps the vcov labels right (GH #13
         }
         V <- diag(vcov(m, full = TRUE, include_nonest = FALSE))
         expect_equal(V[nms], V0[nms], tolerance = 1e-4)
+        ## confint() rows stay in coefficient order, for the default, a
+        ## keyword and each method; a numeric parm indexes those rows
+        ci <- confint(m)
+        expect_equal(ci, confint(m0), tolerance = 1e-4)
+        expect_equal(confint(m, parm = "beta_"), confint(m0, parm = "beta_"),
+                     tolerance = 1e-4)
+        expect_equal(confint(m, parm = 2:3), ci[2:3, ])
+        expect_equal(confint(m, method = "uniroot"),
+                     confint(m0, method = "uniroot"), tolerance = 1e-4)
+        expect_identical(rownames(confint(m, method = "profile", npts = 4)),
+                         rownames(confint(m0, method = "profile", npts = 4)))
     }
     f0 <- glmmTMB(Reaction ~ Days + (Days | Subject), data = sleepstudy)
     f1 <- update(f0, map = list(theta = factor(c(2, 1, 3))))

@@ -659,36 +659,29 @@ dtruncated_nbinom1 <- function(x, phi, mu, k=0, log=FALSE) {
 ## components edit the wrong block
 par_components <- c("beta","betazi","betadisp","theta","thetazi","thetadisp","psi")
 
-## positions of the estimated parameters (getParnames() with
-## include_mapped = FALSE, include_dropped = FALSE) within the full list
-## (getParnames() with the defaults), matched block by block, so a name
-## that repeats in another block is never matched. Within a block each
-## name takes the next match after the previous one, so a name that
-## repeats within the block takes the right occurrence when the
-## estimated names are in full order; names that getParnames() lists by
-## map level fall back to the first match not yet used, which can pick
-## the wrong occurrence of a repeated name
-est_positions <- function(fullNameList, estNameList) {
+## positions of the estimated parameters (the rows of vcov(full = TRUE,
+## include_nonest = FALSE), in the order TMB estimates them) among the
+## rows of vcov(full = TRUE), whose blocks are those of 'fullNameList'
+## (getParnames(full = TRUE)). Each estimated parameter sits at the first
+## element it maps (.map_A()), skipping fixed-effect columns dropped for
+## rank deficiency (.beta_spaces()). The positions come from the map, not
+## from the names, which can repeat within or across blocks
+est_positions <- function(object, fullNameList) {
+    map <- object$obj$env$map
     offset <- 0L
     pos <- integer(0)
     for (nm in names(fullNameList)) {
-        fn <- fullNameList[[nm]]
-        en <- estNameList[[nm]]
-        used <- logical(length(fn))
-        j <- 0L
-        for (e in en) {
-            cand <- which(fn == e & !used)
-            k <- cand[cand > j][1L]
-            if (is.na(k)) k <- cand[1L]
-            if (is.na(k)) {
-                stop("internal error: estimated parameter '", e,
-                     "' not found in the full parameter list")
-            }
-            used[k] <- TRUE
-            j <- k
-            pos <- c(pos, offset + k)
-        }
-        offset <- offset + length(fn)
+        n <- length(fullNameList[[nm]])
+        k <- if (n == 0L) {
+                 integer(0)
+             } else if (nm %in% c("cond", "zi", "disp")) {
+                 sp <- .beta_spaces(object, nm)
+                 which(sp$keep)[max.col(t(sp$A), ties.method = "first")]
+             } else {
+                 max.col(t(.map_A(map[[nm]], n)), ties.method = "first")
+             }
+        pos <- c(pos, offset + k)
+        offset <- offset + n
     }
     pos
 }
