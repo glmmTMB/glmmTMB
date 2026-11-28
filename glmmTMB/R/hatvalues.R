@@ -178,25 +178,19 @@ hatvalues.glmmTMB <- function(model, diag=TRUE, type = c("full", "conditional"),
 hatvalues_conditional <- function(model, diag = TRUE) {
     obj <- model$obj
     env <- obj$env
-    oldvars <- mget(c("ADreport", "parameters", "data", "type"), envir = env)
-    on.exit({
-        for (v in names(oldvars)) assign(v, oldvars[[v]], envir = env)
-        obj$retape()
-    })
-    ## only the ADFun tape is used below; building ADGrad for the
-    ## nobs-dimensional ADreport function costs several GB on large models
-    env$type <- "ADFun"
     parhat <- model$fit$parfull
     lr <- env$lrandom()
     ix <- which(lr | names(parhat) %in% c("beta", "betazi"))  ## inner parameters
     yobs <- env$data$yobs
     nobs <- length(yobs)
-    env$parameters <- env$parList(par = parhat)
+    tapes <- if (is.null(env$rtmb_data_env)) {
+                 lev_tapes_tmb(obj, parhat)
+             } else {
+                 lev_tapes_rtmb(obj, parhat)
+             }
+    on.exit(tapes$restore())
     ## Hessian blocks of the joint nll wrt (yobs, x)
-    env$parameters <- c(list(yobs = yobs), env$parameters)
-    env$data$yobs <- NULL
-    obj$retape()
-    G <- RTMB::GetTape(obj)$jacfun()  ## (yobs, par) -> gradient
+    G <- tapes$G
     full0 <- c(yobs, parhat)
     iyx <- c(seq_len(nobs), nobs + ix)
     Gx <- RTMB::MakeTape(function(z) {
@@ -207,14 +201,8 @@ hatvalues_conditional <- function(model, diag = TRUE) {
     H <- Gx$jacfun(sparse = TRUE)(full0[iyx])  ## rows: x; cols: (yobs, x)
     Hxy <- H[, seq_len(nobs), drop = FALSE]
     Hxx <- Matrix::forceSymmetric(H[, -seq_len(nobs), drop = FALSE])
-    ## M = d mu / d x (yobs back in data, mu reported via ADREPORT)
-    env$data$yobs <- yobs
-    env$parameters$yobs <- NULL
-    env$data$doPredict <- as.double(1)
-    env$data$whichPredict <- as.double(seq_len(nobs))
-    env$ADreport <- TRUE
-    obj$retape()
-    Fmu <- RTMB::GetTape(obj)
+    ## M = d mu / d x
+    Fmu <- tapes$Fmu
     Mx <- RTMB::MakeTape(function(x) {
         par <- RTMB::advector(parhat)
         par[ix] <- x
@@ -231,6 +219,75 @@ hatvalues_conditional <- function(model, diag = TRUE) {
     h <- -tapply(MiH * nz$x, factor(nz$j, levels = seq_len(nobs)), sum)
     h[is.na(h)] <- 0
     unname(as.vector(h))
+}
+
+## tapes for hatvalues_conditional(), at the parameters 'parhat'
+## (model$fit$parfull): G, (yobs, par) -> gradient of the joint nll (yobs
+## first, as a parameter), and Fmu, par -> mu (ADREPORTed predictions);
+## 'restore' undoes any changes to the object, and must run only after the
+## tapes are no longer used (retaping replaces the ADFun they point into)
+
+## TMB back end: retape the object, with yobs moved from data to parameters
+## (in C++ template order), then with mu reported
+lev_tapes_tmb <- function(obj, parhat) {
+    env <- obj$env
+    oldvars <- mget(c("ADreport", "parameters", "data", "type"), envir = env)
+    restore <- function() {
+        for (v in names(oldvars)) assign(v, oldvars[[v]], envir = env)
+        obj$retape()
+    }
+    done <- FALSE
+    on.exit(if (!done) restore())  ## on error
+    ## only the ADFun tape is used; building ADGrad for the
+    ## nobs-dimensional ADreport function costs several GB on large models
+    env$type <- "ADFun"
+    yobs <- env$data$yobs
+    ## put the fitted values into env$parameters in place: TMB keeps a
+    ## mapped parameter there as its reduced vector, with 'map' and 'shape'
+    ## attributes, which parList() drops (retaping would then lose the map)
+    pars <- env$parameters
+    for (nm in names(pars)) {
+        v <- parhat[names(parhat) == nm]
+        if (length(v) > 0L) pars[[nm]][] <- v
+    }
+    env$parameters <- c(list(yobs = yobs), pars)
+    env$data$yobs <- NULL
+    obj$retape()
+    G <- RTMB::GetTape(obj)$jacfun()
+    env$data$yobs <- yobs
+    env$parameters$yobs <- NULL
+    env$data$doPredict <- as.double(1)
+    env$data$whichPredict <- as.double(seq_len(length(yobs)))
+    env$ADreport <- TRUE
+    obj$retape()
+    done <- TRUE
+    list(G = G, Fmu = RTMB::GetTape(obj), restore = restore)
+}
+
+## RTMB back end: the objective closes over its data (cmb()), which
+## obj$retape() cannot change, so build new objects from modified copies of
+## that data, with the same map. yobs as a parameter keeps its values in
+## data$yobs_value for the template's NA and structural-zero checks
+lev_tapes_rtmb <- function(obj, parhat) {
+    env <- obj$env
+    d <- env$rtmb_data_env$d
+    yobs <- d$yobs
+    pars <- env$parList(par = parhat)
+    mk <- function(data, parameters, ...) {
+        RTMB::MakeADFun(cmb(rtmb_tpl, data), parameters, map = env$map,
+                        silent = TRUE, ...)
+    }
+    dy <- d
+    dy$yobs <- NULL
+    dy$yobs_value <- yobs
+    obj_y <- mk(dy, c(list(yobs = yobs), pars))
+    dm <- d
+    dm$doPredict <- as.double(1)
+    dm$whichPredict <- as.double(seq_len(length(yobs)))
+    obj_mu <- mk(dm, pars, ADreport = TRUE)
+    ## the objects are kept so that their tapes stay valid while in use
+    list(G = RTMB::GetTape(obj_y)$jacfun(), Fmu = RTMB::GetTape(obj_mu),
+         restore = function() NULL, objects = list(obj_y, obj_mu))
 }
 
 ## @export

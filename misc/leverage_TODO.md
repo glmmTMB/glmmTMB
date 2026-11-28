@@ -1,12 +1,14 @@
 # Leverage / hatvalues (PR #1065): status and to-do
 
-## Where things stand (2026-11-23)
+## Where things stand (2026-11-28)
 
 - `hatvalues(model, type = "full")` is Kasper's three-path calculation. Checked against brute-force refits for rr nbinom2, Poisson GLMM and LMM.
 - `hatvalues(model, type = "conditional")` holds covariance/dispersion parameters fixed and treats `beta`/`betazi` jointly with the random effects (the `lme4` definition). It needs no `newton()` and no third derivatives.
   - Matches `lme4::hatvalues()` for LMMs to about 1e-6.
   - For GLMMs it is within about 1e-4 of the exact "re-estimate beta only, via the Laplace marginal likelihood" leverage.
   - Memory for an rr nbinom2 model with nobs = 8000: 556 MB and 1.7 s.
+  - Works for fits with the RTMB back end (`useRTMB(TRUE)`) as well as TMB. The RTMB objective closes over its data, so `obj$retape()` can't move `yobs` into the parameters; instead `lev_tapes_rtmb()` builds two new RTMB objects from modified copies of that data. With `yobs` as a parameter the template takes its numeric values from `data$yobs_value`. The two back ends agree to ~1e-8 (LMM) and ~1e-15 (Poisson, ZI Poisson, nbinom2, mapped `beta`).
+  - On the TMB back end, retaping now keeps a `map` (TMB stores mapped parameters in `env$parameters` as reduced vectors with `map`/`shape` attributes, which `parList()` drops). The full version still uses `parList()` and so still fails for mapped models.
 
 ## Diagnosis of the memory blow-up for rr models
 
@@ -20,26 +22,25 @@
 ## To do
 
 ### Testing
-- [ ] Turn the ad hoc checks into `tests/testthat` tests, skipped if RTMB isn't installed:
-  - conditional vs `lme4::hatvalues` (LMM);
+- [ ] Turn the ad hoc checks into `tests/testthat` tests (`tests/testthat/test-hatvalues.R` so far covers the conditional version: vs `lme4::hatvalues` for an LMM on both back ends, TMB vs RTMB for Poisson, ZI and mapped-`beta` GLMMs, and that the object is left usable):
   - no-RE model vs `lm`;
   - `diag = FALSE` diagonal vs `diag = TRUE`;
   - a small brute-force comparison (full and conditional).
 - [ ] Brute-force step size: use eps of about 1e-2. With eps = 1e-4 the refit stops at its starting optimum and gives wrong leverages, e.g. identical values for different observations in an LMM. `leverage_brute()` (misc/leverage_funs.R) defaults to 1e-3, so check earlier comparisons made with it.
 - [ ] More families and model types:
-  - binomial with n > 1, Beta, Gamma, Tweedie, truncated families;
+  - binomial with n > 1 (`cbind()` response on `cbpp`: the conditional version gives all-zero hat values on both back ends), Beta, Gamma, Tweedie, truncated families;
   - `dispformula` with random effects;
   - zero-inflation with random effects (works; negative hat values for y = 0 appear in both versions and look genuine, but need a sanity check);
-  - `weights`, offsets, NA handling (`na.exclude`), `map`ped parameters.
+  - `weights`, offsets, NA handling (`na.exclude`); `map`ped parameters in the full version.
 - [ ] Discrete responses: decide whether d mu / d y is the right definition. The derivative is taken as though y were continuous.
 - [ ] Scaling of the conditional version beyond nobs = 8000 (e.g. ntax = 400). Also models with many fixed effects (e.g. `0 + taxon` intercepts), where the `beta` row of Hxx is dense.
 
 ### Code
 - [ ] Restrict `env$type` to `"ADFun"` in the full version too (path 2 retapes with `ADreport = TRUE`).
 - [ ] Full version for rr models: restrict path 1's `newton()` to a subset of parameters, or compute J by the implicit function theorem from the fitted Hessian of the fixed effects.
-- [ ] Remove the RTMB dependency (`GetTape`, `MakeTape`, `advector`, `TMB::config`). The conditional version only needs a sparse Hessian over (yobs, x) and a sparse Jacobian of mu, so it may be the easiest to port to plain TMB.
+- [ ] RTMB is now in Imports (for the RTMB back end), so depending on it is no longer the problem; the `requireNamespace()`/`dyn.load()` preamble in `hatvalues.glmmTMB()` can go. What remains is the binary-compatibility requirement below.
 - [ ] `TMB:::solveSubset` is private: export it from TMB or copy it.
-- [ ] Compiling without OpenMP is needed for RTMB compatibility, and `-DTMB_MAX_ORDER=4` is needed for `newton()`. Both changes to `src/Makevars` must be resolved before merging.
+- [ ] `src/Makevars`: `RTMB::GetTape()` on a TMB-back-end fit hands glmmTMB's tape pointer to RTMB's DLL, so glmmTMB must be built like RTMB (TMBad, no OpenMP, `-DTMBAD_INDEX_TYPE=uint64_t`); `-DTMB_MAX_ORDER=4` is needed for `newton()`. These changes must be resolved before merging. Option: compute on an RTMB-back-end version of the model (whose tapes live in RTMB's DLL), which the conditional version now supports, and leave `Makevars` alone. Still to check: the RTMB back end's coverage of families/covariance structures, and whether RTMB's own build allows `newton()` to the order the full version needs.
 - [ ] rr terms allocate ntax x nsubj spherical u's, but only d x nsubj enter the linear predictor. Map the rest off, or allocate rank x blockReps (separate PR: touches startVals, ranef, simulate, fix_simcode).
 - [ ] `rstudent.glmmTMB`: account for sigma(-i), handle zero weights, `na.exclude` and naming.
 - [ ] Decide the default `type`. "full" is the more complete definition; "conditional" is much cheaper and matches `lme4`.
