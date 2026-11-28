@@ -2287,7 +2287,7 @@ bread.glmmTMB <- function(x, full = FALSE, rawnames = FALSE, ...) {
         res
     } else {
         res_cond <- res$cond
-        if (is.null(res_cond)) res_cond <- matrix(0, 0, 0)
+        if (is.null(res_cond)) res_cond <- matrix(numeric(0), 0, 0)
         ## the reduced matrix carries the coefficient names in coefficient
         ## order; name each estimated parameter after its first coefficient
         nm <- .beta_est_names(x, "cond")
