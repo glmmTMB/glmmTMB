@@ -426,7 +426,7 @@ df.residual.glmmTMB <- function(object, ...) {
 ##'
 ##' @param object a \dQuote{glmmTMB} fit
 ##' @param full return a full variance-covariance matrix?
-##' @param include_nonest include variables that are mapped \emph{or} dropped due to rank-deficiency? (these will be given variances and covariances of NA)
+##' @param include_nonest include variables that are mapped \emph{or} dropped due to rank-deficiency? (those fixed via \code{map} or dropped are given variances and covariances of NA; those tied to each other via \code{map} get identical, perfectly correlated rows and columns)
 ##' @param sandwich use the sandwich estimator for the variance-covariance matrix? (this only works for ML fits, but not for REML fits)
 ##' @param cluster grouping factor for the sandwich estimator, only used if \code{sandwich==TRUE}.
 ##' @param \dots ignored, for method compatibility
@@ -494,35 +494,29 @@ vcov.glmmTMB <- function(object, full = FALSE, include_nonest = TRUE,
       nl <- unlist(estNameList)
       fnl <- unlist(fullNameList)
       if (!include_nonest || identical(nl, fnl)) {
-          if (any(vapply(map, function(x) any(duplicated(x)), FUN.VALUE = logical(1)))) {
-              ## duplicate rows appropriately: *blockwise* is sufficient (can't
-              ## map elements of different vectors)
-              ind <- 0
-              for (i in seq_along(cNames)) {
-                  if (!is.null(cur_map <- parnms[[i]]) &&
-                      any(duplicated(cur_map))) {
-                      ## figure out how many components we have
-                      est_pars <- length(unique(cur_map))
-                      tot_pars <- length(cur_map)
-                      ## FIXME: stopped here
-                  }
-              }
-          }
           ## work around naming for now ...
           try(colnames(covF) <- rownames(covF) <- unlist(estNameList),
               silent = TRUE)
           res <- covF
           ## end if (!include_nonest)
       } else {
-          res <- matrix(NA_real_, length(fnl), length(fnl),
-                        dimnames = list(fnl, fnl))
-          ## place the estimated block by position, not by name: a name
-          ## can repeat across blocks (a fixed-effect column named like
-          ## an internal parameter such as "psi2", or the theta names of
-          ## a dispersion-model random effect), and `res[nl, nl]` would
-          ## then fill the first row carrying that name
-          ep <- est_positions(object, fullNameList)
-          res[ep, ep] <- covF
+          ## one row per parameter: lift the estimated block as A V A'
+          ## (est_lift()), built by position, not by name: a name can
+          ## repeat across blocks (a fixed-effect column named like an
+          ## internal parameter such as "psi2", or the theta names of a
+          ## dispersion-model random effect). Parameters tied via 'map'
+          ## get identical rows and columns, as in vcov(full = FALSE);
+          ## those fixed via 'map' or dropped for rank deficiency get NA
+          A <- est_lift(object, fullNameList)
+          if (ncol(A) != nrow(covF)) {
+              stop("internal error: ", nrow(covF), " estimated parameters",
+                   " but ", ncol(A), " in the map")
+          }
+          res <- A %*% as.matrix(covF) %*% t(A)
+          nonest <- rowSums(A) == 0
+          res[nonest, ] <- NA_real_
+          res[, nonest] <- NA_real_
+          dimnames(res) <- list(fnl, fnl)
       }
       ## end if (full)
   } else {

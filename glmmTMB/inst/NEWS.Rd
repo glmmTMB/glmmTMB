@@ -202,6 +202,13 @@
       order in which TMB estimates the parameters, as \code{bread()}
       does; the rows of \code{confint()} stay in coefficient order, as in
       \code{summary()} (GH #1363)
+      \item \code{vcov(., full = TRUE)} gave \code{NA} rows and columns to
+      all but the first of a set of parameters tied to each other via
+      \code{map} (e.g. \code{map = list(theta = factor(c(1, 1, 2)))}); they
+      now get identical, perfectly correlated rows and columns, as
+      \code{vcov()} already gives tied fixed-effect coefficients.
+      Parameters fixed via \code{map}, and coefficients dropped for rank
+      deficiency, still get \code{NA} (GH #1371)
     } % itemize
   } % bug fixes
 } % 1.1.15.9000

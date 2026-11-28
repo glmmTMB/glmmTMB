@@ -416,3 +416,49 @@ test_that("car::Anova() follows the coefficients when 'map' reorders them", {
     expect_equal(car::Anova(r2)["Days", "Chisq"],
                  car::Anova(m3)["Days", "Chisq"], tolerance = 1e-6)
 })
+
+test_that("vcov(full = TRUE) gives parameters tied via 'map' identical rows", {
+    ## beta: intercept fixed, two pairs tied, levels out of order
+    m <- glmmTMB(mpg ~ 1 + hp + disp + drat + wt + qsec, data = mtcars,
+                 start = list(beta = c(20, rep(0, 5))),
+                 map = list(beta = factor(c(NA, 3, 3, 1, 2, 1))))
+    V <- vcov(m, full = TRUE)
+    b <- names(fixef(m)$cond)
+    ## the fixed-effect block agrees with vcov(), which lifts by component
+    expect_equal(V[b, b], vcov(m)$cond)
+    expect_true(all(is.na(V["(Intercept)", ])))
+    expect_equal(V["hp", ], V["disp", ])
+    expect_equal(V["drat", ], V["qsec", ])
+    expect_false(anyNA(V[-1, -1]))
+    ## the estimated rows are those of include_nonest = FALSE
+    Ve <- vcov(m, full = TRUE, include_nonest = FALSE)
+    expect_equal(unname(V[rownames(Ve), rownames(Ve)]), unname(Ve))
+
+    ## theta: the two SDs of an unstructured term tied
+    skip_if_not_installed("lme4")
+    data("sleepstudy", package = "lme4")
+    f <- glmmTMB(Reaction ~ Days + (Days | Subject), data = sleepstudy,
+                 map = list(theta = factor(c(1, 1, 2))))
+    Vt <- vcov(f, full = TRUE)
+    th <- grep("^theta", rownames(Vt))
+    expect_equal(Vt[th[1], ], Vt[th[2], ])
+    expect_false(anyNA(Vt))
+})
+
+test_that("vcov(full = TRUE) gives tied ordinal psi elements identical rows", {
+    skip_if_not_installed("ordinal")
+    data(wine, package = "ordinal")
+    fr <- glmmTMB(rating ~ temp + contact, family = ordinal(), data = wine,
+                  map = list(psi = factor(c(2, NA, 2, 1))),
+                  start = list(psi = c(0, 0.5, 0, 0)))
+    V <- vcov(fr, full = TRUE)
+    Vraw <- fr$sdr$cov.fixed
+    ip <- which(names(fr$fit$par) == "psi") ## TMB order: map levels 1, 2
+    ## psi1 and psi3 are level 2, psi4 is level 1, psi2 is fixed
+    expect_equal(V["psi1", ], V["psi3", ])
+    expect_equal(unname(diag(V)[c("psi1", "psi3", "psi4")]),
+                 unname(diag(Vraw)[ip[c(2, 2, 1)]]))
+    expect_equal(unname(V["psi4", "psi1"]), Vraw[ip[1], ip[2]])
+    expect_true(all(is.na(V["psi2", ])))
+    expect_true(all(is.na(V["(Intercept)", ])))
+})

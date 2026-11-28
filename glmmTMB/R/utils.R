@@ -659,31 +659,45 @@ dtruncated_nbinom1 <- function(x, phi, mu, k=0, log=FALSE) {
 ## components edit the wrong block
 par_components <- c("beta","betazi","betadisp","theta","thetazi","thetadisp","psi")
 
-## positions of the estimated parameters (the rows of vcov(full = TRUE,
-## include_nonest = FALSE), in the order TMB estimates them) among the
-## rows of vcov(full = TRUE), whose blocks are those of 'fullNameList'
-## (getParnames(full = TRUE)). Each estimated parameter sits at the first
-## element it maps (.map_A()), skipping fixed-effect columns dropped for
-## rank deficiency (.beta_spaces()). The positions come from the map, not
-## from the names, which can repeat within or across blocks
-est_positions <- function(object, fullNameList) {
+## 0/1 matrix A lifting the estimated parameters (the rows of
+## vcov(full = TRUE, include_nonest = FALSE), in the order TMB estimates
+## them) to the rows of vcov(full = TRUE), whose blocks are those of
+## 'fullNameList' (getParnames(full = TRUE)): block-diagonal, with
+## .map_A() for each block (tied parameters share a column, fixed ones
+## have a zero row) and zero rows for fixed-effect columns dropped for
+## rank deficiency (.beta_spaces()). Built from the map, not from the
+## names, which can repeat within or across blocks
+est_lift <- function(object, fullNameList) {
     map <- object$obj$env$map
-    offset <- 0L
-    pos <- integer(0)
-    for (nm in names(fullNameList)) {
+    blocks <- lapply(names(fullNameList), function(nm) {
         n <- length(fullNameList[[nm]])
-        k <- if (n == 0L) {
-                 integer(0)
-             } else if (nm %in% c("cond", "zi", "disp")) {
-                 sp <- .beta_spaces(object, nm)
-                 which(sp$keep)[max.col(t(sp$A), ties.method = "first")]
-             } else {
-                 max.col(t(.map_A(map[[nm]], n)), ties.method = "first")
-             }
-        pos <- c(pos, offset + k)
-        offset <- offset + n
+        if (n == 0L) return(matrix(0, 0, 0))
+        if (nm %in% c("cond", "zi", "disp")) {
+            sp <- .beta_spaces(object, nm)
+            A <- matrix(0, n, sp$p_est)
+            A[which(sp$keep), ] <- sp$A
+            A
+        } else {
+            .map_A(map[[nm]], n)
+        }
+    })
+    nr <- vapply(blocks, nrow, integer(1))
+    nc <- vapply(blocks, ncol, integer(1))
+    r0 <- cumsum(c(0L, nr))
+    c0 <- cumsum(c(0L, nc))
+    A <- matrix(0, sum(nr), sum(nc))
+    for (i in seq_along(blocks)) {
+        if (nr[i] > 0L && nc[i] > 0L) {
+            A[r0[i] + seq_len(nr[i]), c0[i] + seq_len(nc[i])] <- blocks[[i]]
+        }
     }
-    pos
+    A
+}
+
+## positions of the estimated parameters among the rows of
+## vcov(full = TRUE): each at the first element it maps (est_lift())
+est_positions <- function(object, fullNameList) {
+    max.col(t(est_lift(object, fullNameList)), ties.method = "first")
 }
 
 ## positions of the psi block among the rows of
