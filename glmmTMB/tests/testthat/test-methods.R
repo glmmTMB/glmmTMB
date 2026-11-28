@@ -130,6 +130,17 @@ test_that("anova", {
       expect_equal(aa$AIC,c(1785.48,1763.94),tol=1e-4)
 })
 
+test_that("anova() names the models when 'ddf' is given, without a warning", {
+    r0 <- glmmTMB(Reaction ~ 1 + (1 | Subject), sleepstudy, REML = TRUE)
+    r1 <- glmmTMB(Reaction ~ Days + (1 | Subject), sleepstudy, REML = TRUE)
+    r2 <- glmmTMB(Reaction ~ Days + I(Days^2) + (1 | Subject), sleepstudy, REML = TRUE)
+    expect_no_warning(a <- anova(r0, r1, ddf = "kenward-roger"))
+    expect_identical(rownames(a), c("r0", "r1"))
+    ## 'ddf' before the models, and three models
+    expect_no_warning(a <- anova(ddf = "satterthwaite", r0, r1, r2))
+    expect_identical(rownames(a), c("r0", "r1", "r2"))
+})
+
 
 test_that("anova ML/REML checks", {
     skip_on_cran()

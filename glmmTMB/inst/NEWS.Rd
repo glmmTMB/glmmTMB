@@ -73,6 +73,9 @@
   } % user-visible changes
   \subsection{BUG FIXES}{
     \itemize{
+      \item \code{anova()} with \code{ddf} specified no longer gives the
+      spurious warning "object length is not a multiple of subscript
+      length" when it names the models
       \item With the RTMB back end, \code{simulate()} now applies the
       factor loadings to \code{rr()} random effects (they were
       previously simulated as independent N(0,1) values), and works for
