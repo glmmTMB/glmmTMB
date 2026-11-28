@@ -861,7 +861,7 @@ test_that("gaussian: cloglog preserves small probabilities and derivatives", {
                rep(1, length(mu)), tolerance = 1e-12)
 
   obj <- RTMB::MakeADFun(
-    function(p) sum(log_inverse_linkfun_rtmb(p$eta, "cloglog")),
+    function(p) sum(glmmTMB:::log_inverse_linkfun_rtmb(p$eta, "cloglog")),
     list(eta = eta), silent = TRUE
   )
   expect_equal(obj$fn(), sum(log(mu)), tolerance = 1e-12)
