@@ -114,6 +114,25 @@ test_that("ranef_sd priors are rejected for cor terms", {
     expect_equal(c(dd$prior_elstart, dd$prior_elend), c(0, 2))
 })
 
+test_that("blanket priors skip cor terms when other terms have SDs", {
+    dd2 <- transform(dd_cor, g = factor(rep(1:10, length.out = nrow(dd_cor))))
+    ## theta: cor(0 + time | id) (cor x 3), then (1 | g) (log-SD x 1)
+    prior_els <- function(pr) {
+        dd <- glmmTMB(y ~ time + cor(0 + time | id) + (1 | g), data = dd2,
+                      family = binomial, weights = rep(20, nrow(dd2)),
+                      priors = pr, doFit = FALSE)$data.tmb
+        cbind(start = dd$prior_elstart, end = dd$prior_elend)
+    }
+    ## C++ (0-based) element indices
+    for (cf in list("", NULL)) {
+        pr <- data.frame(prior = "normal(0, 1)", class = "ranef_sd")
+        if (!is.null(cf)) pr$coef <- cf
+        expect_equal(prior_els(pr), cbind(start = 3, end = 3))
+    }
+    expect_equal(prior_els(data.frame(prior = "lkj(2)", class = "ranef_cor")),
+                 cbind(start = 0, end = 2))
+})
+
 test_that("cor respects full_cor = FALSE on both back ends", {
     for (backend in c(FALSE, TRUE)) {
         if (backend) skip_if_not_installed("RTMB")
