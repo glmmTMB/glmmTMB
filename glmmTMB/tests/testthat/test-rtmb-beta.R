@@ -211,33 +211,37 @@ test_that("beta: probit link", {
   )
 })
 
-test_that("beta: loglog link", {
-  local_useRTMB(TRUE)
-  m_rtmb <- glmmTMB(
-    y ~ x,
-    family = beta_family(link = "loglog"),
-    data = beta_dat,
-    se = FALSE
-  )
+test_that("beta: loglog and cauchit links", {
+  for (lnk in c("loglog", "cauchit")) {
+    local_useRTMB(TRUE)
+    m_rtmb <- glmmTMB(
+      y ~ x,
+      family = beta_family(link = lnk),
+      data = beta_dat,
+      se = FALSE
+    )
 
-  glmmTMB::useRTMB(FALSE)
-  m_tmb <- glmmTMB(
-    y ~ x,
-    family = beta_family(link = "loglog"),
-    data = beta_dat,
-    se = FALSE
-  )
+    glmmTMB::useRTMB(FALSE)
+    m_tmb <- glmmTMB(
+      y ~ x,
+      family = beta_family(link = lnk),
+      data = beta_dat,
+      se = FALSE
+    )
 
-  expect_equal(
-    as.numeric(logLik(m_rtmb)),
-    as.numeric(logLik(m_tmb)),
-    tolerance = 1e-6
-  )
-  expect_equal(
-    fixef(m_rtmb)$cond,
-    fixef(m_tmb)$cond,
-    tolerance = tol_fixef
-  )
+    expect_equal(
+      as.numeric(logLik(m_rtmb)),
+      as.numeric(logLik(m_tmb)),
+      tolerance = 1e-6,
+      info = lnk
+    )
+    expect_equal(
+      fixef(m_rtmb)$cond,
+      fixef(m_tmb)$cond,
+      tolerance = tol_fixef,
+      info = lnk
+    )
+  }
 })
 
 test_that("beta: zero-inflation fixed effects", {
