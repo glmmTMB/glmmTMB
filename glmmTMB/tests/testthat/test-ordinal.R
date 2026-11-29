@@ -447,6 +447,15 @@ test_that("ordinal emmeans modes match ordinal::clm", {
                   list(~ temp, "mean.class"))
     for (cs in cases) cmp_clm(m_tmb, m_clm, cs[[1]], cs[[2]])
     cmp_clm(m_tmb_p, m_clm_p, ~ cut | temp, "cum.prob")
+    ## loglog is not a stats::make.link() name, cauchit is
+    for (lnk in c("loglog", "cauchit")) {
+        m_tmb_l <- glmmTMB(rating ~ temp + contact,
+                           family = ordinal(link = lnk), data = wine)
+        m_clm_l <- ordinal::clm(rating ~ temp + contact, data = wine,
+                                link = lnk)
+        cmp_clm(m_tmb_l, m_clm_l, ~ cut | temp, "cum.prob")
+        cmp_clm(m_tmb_l, m_clm_l, ~ temp, "mean.class")
+    }
     ## default mode is latent, on which type = "response" is a no-op
     s_def <- summary(emmeans::emmeans(m_tmb, ~ temp))
     s_lat <- summary(emmeans::emmeans(m_tmb, ~ temp, mode = "latent"))

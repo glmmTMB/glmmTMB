@@ -138,6 +138,13 @@ test_that("beta loglog link", {
     eta <- predict(m_ll, type = "link")
     expect_equal(predict(m_ll, type = "response"), exp(-exp(-eta)),
                  tolerance = 1e-10)
+    if (requireNamespace("emmeans", quietly = TRUE)) {
+        em <- summary(emmeans::emmeans(m_ll, ~ x, at = list(x = c(-1, 1))))
+        em_resp <- summary(emmeans::emmeans(m_ll, ~ x, at = list(x = c(-1, 1)),
+                                            type = "response"))
+        expect_equal(em_resp$response, exp(-exp(-em$emmean)),
+                     tolerance = 1e-8)
+    }
     ## model shape from GH #1331
     set.seed(1332)
     d1331 <- expand.grid(time = 0:4, treatment = c("a", "b"),
