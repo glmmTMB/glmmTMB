@@ -18,7 +18,7 @@
 
 \item{full}{return a full variance-covariance matrix?}
 
-\item{include_nonest}{include variables that are mapped \emph{or} dropped due to rank-deficiency? (these will be given variances and covariances of NA)}
+\item{include_nonest}{include variables that are mapped \emph{or} dropped due to rank-deficiency? (those fixed via \code{map} or dropped are given variances and covariances of NA; those tied to each other via \code{map} get identical, perfectly correlated rows and columns)}
 
 \item{sandwich}{use the sandwich estimator for the variance-covariance matrix? (this only works for ML fits, but not for REML fits)}
 
