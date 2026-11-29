@@ -7,7 +7,9 @@
   cloglog             = 4,
   identity            = 5,
   sqrt                = 6,
-  lambertW            = 7
+  lambertW            = 7,
+  cauchit             = 8,
+  loglog              = 9
 )
 .valid_family <- c(
   gaussian = 0,
