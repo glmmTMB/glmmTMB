@@ -8,7 +8,7 @@
   - For GLMMs it is within about 1e-4 of the exact "re-estimate beta only, via the Laplace marginal likelihood" leverage.
   - Memory for an rr nbinom2 model with nobs = 8000: 556 MB and 1.7 s.
   - Works for fits with the RTMB back end (`useRTMB(TRUE)`) as well as TMB. The RTMB objective closes over its data, so `obj$retape()` can't move `yobs` into the parameters; instead `lev_tapes_rtmb()` builds two new RTMB objects from modified copies of that data. With `yobs` as a parameter the template takes its numeric values from `data$yobs_value`. The two back ends agree to ~1e-8 (LMM) and ~1e-15 (Poisson, ZI Poisson, nbinom2, mapped `beta`).
-  - On the TMB back end, retaping now keeps a `map` (TMB stores mapped parameters in `env$parameters` as reduced vectors with `map`/`shape` attributes, which `parList()` drops). The full version still uses `parList()` and so still fails for mapped models.
+  - On the TMB back end, retaping now keeps a `map` (TMB stores mapped parameters in `env$parameters` as reduced vectors with `map`/`shape` attributes, which `parList()` drops). Both versions now set the fitted values in place (`set_par_values()`); with fixed or tied `beta` they give the leverages of the equivalent unmapped fit.
 
 ## Diagnosis of the memory blow-up for rr models
 
@@ -31,7 +31,7 @@
   - binomial with n > 1 (`cbind()` response on `cbpp`: the conditional version gives all-zero hat values on both back ends), Beta, Gamma, Tweedie, truncated families;
   - `dispformula` with random effects;
   - zero-inflation with random effects (works; negative hat values for y = 0 appear in both versions and look genuine, but need a sanity check);
-  - `weights`, offsets, NA handling (`na.exclude`); `map`ped parameters in the full version.
+  - `weights`, offsets, NA handling (`na.exclude`).
 - [ ] Discrete responses: decide whether d mu / d y is the right definition. The derivative is taken as though y were continuous.
 - [ ] Scaling of the conditional version beyond nobs = 8000 (e.g. ntax = 400). Also models with many fixed effects (e.g. `0 + taxon` intercepts), where the `beta` row of Hxx is dense.
 

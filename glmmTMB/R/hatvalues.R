@@ -67,9 +67,8 @@ hatvalues.glmmTMB <- function(model, diag=TRUE, type = c("full", "conditional"),
     ## #################################################################
     ##parhat <- obj$env$last.par.best
     parhat <- model$fit$parfull
-    pl <- obj$env$parList(par=parhat)
     yobs <- obj$env$data$yobs
-    obj$env$parameters <- pl
+    obj$env$parameters <- set_par_values(obj$env$parameters, parhat)
     theta <- parhat[!obj$env$lrandom()]  ## ALL top-level parameters
     b <- parhat[obj$env$lrandom()]
     if (!is.null(obj$env$spHess)) {
@@ -167,6 +166,20 @@ hatvalues.glmmTMB <- function(model, diag=TRUE, type = c("full", "conditional"),
     term1 + term2
 }
 
+## TMB back end: put the values of the parameter vector 'par' (as
+## model$fit$parfull: estimated and random parameters, named by
+## parameter) into the parameter list 'params' (obj$env$parameters) in
+## place. TMB keeps a mapped parameter there as its reduced vector, with
+## 'map' and 'shape' attributes, which parList() drops, so that retaping
+## with parList()'s output would lose the map
+set_par_values <- function(params, par) {
+    for (nm in names(params)) {
+        v <- par[names(par) == nm]
+        if (length(v) > 0L) params[[nm]][] <- v
+    }
+    params
+}
+
 ## Conditional hat values: covariance/dispersion parameters held fixed;
 ## x = (fixed effects, random effects) is the joint conditional mode, so by the
 ## implicit function theorem
@@ -242,15 +255,8 @@ lev_tapes_tmb <- function(obj, parhat) {
     ## nobs-dimensional ADreport function costs several GB on large models
     env$type <- "ADFun"
     yobs <- env$data$yobs
-    ## put the fitted values into env$parameters in place: TMB keeps a
-    ## mapped parameter there as its reduced vector, with 'map' and 'shape'
-    ## attributes, which parList() drops (retaping would then lose the map)
-    pars <- env$parameters
-    for (nm in names(pars)) {
-        v <- parhat[names(parhat) == nm]
-        if (length(v) > 0L) pars[[nm]][] <- v
-    }
-    env$parameters <- c(list(yobs = yobs), pars)
+    env$parameters <- c(list(yobs = yobs),
+                        set_par_values(env$parameters, parhat))
     env$data$yobs <- NULL
     obj$retape()
     G <- RTMB::GetTape(obj)$jacfun()

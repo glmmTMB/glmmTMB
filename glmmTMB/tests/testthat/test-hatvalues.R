@@ -62,3 +62,23 @@ test_that("hatvalues() leaves the fitted object usable", {
         expect_equal(predict(m), pred0, info = paste("RTMB:", rtmb))
     }
 })
+
+test_that("hat values of mapped models equal those of the equivalent fits", {
+    ## a fixed coefficient (cover = 0) and a tied pair (cover, DOP)
+    fixed <- glmmTMB(count ~ mined + cover + (1 | site), family = poisson,
+                     data = Salamanders,
+                     map = list(beta = factor(c(1, 2, NA))),
+                     start = list(beta = c(0, 0, 0)))
+    fixed0 <- glmmTMB(count ~ mined + (1 | site), family = poisson,
+                      data = Salamanders)
+    tied <- glmmTMB(count ~ mined + cover + DOP + (1 | site), family = poisson,
+                    data = Salamanders, map = list(beta = factor(c(1, 2, 3, 3))))
+    tied0 <- glmmTMB(count ~ mined + I(cover + DOP) + (1 | site),
+                     family = poisson, data = Salamanders)
+    for (tp in c("full", "conditional")) {
+        expect_equal(hatvalues(fixed, type = tp), hatvalues(fixed0, type = tp),
+                     tolerance = 1e-6, info = tp)
+        expect_equal(hatvalues(tied, type = tp), hatvalues(tied0, type = tp),
+                     tolerance = 1e-6, info = tp)
+    }
+})
