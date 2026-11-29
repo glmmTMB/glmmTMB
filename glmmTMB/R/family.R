@@ -21,9 +21,23 @@ in_glm_fit <- function() {
     identical(up_two[[1]], quote(glm.fit))
 }
 
+## stats::make.link() plus the links it does not provide
+## loglog: mu = exp(-exp(-eta)), the reflection of cloglog
+## (loglog(mu) = -cloglog(1 - mu))
+make_link <- function(link) {
+    if (!identical(link, "loglog")) return(make.link(link))
+    eps <- .Machine$double.eps
+    structure(list(linkfun = function(mu) -log(-log(mu)),
+                   linkinv = function(eta) pmax(pmin(exp(-exp(-eta)), 1 - eps), eps),
+                   mu.eta = function(eta) pmax(exp(-eta - exp(-eta)), eps),
+                   valideta = function(eta) TRUE,
+                   name = "loglog"),
+              class = "link-glm")
+}
+
 make_family <- function(x, link, needs_nonneg = FALSE, needs_int = FALSE) {
     if (is.character(link)) {
-        x <- c(x, list(link=link), make.link(link))
+        x <- c(x, list(link=link), make_link(link))
     } else {
         x <- c(x, list(link=link$name), link)
     }
@@ -539,7 +553,7 @@ ordbeta <- function(link="logit") {
 #' @export
 #' @rdname nbinom2
 ordinal <- function(link="logit") {
-    okLinks <- c("logit", "probit", "cloglog")
+    okLinks <- c("logit", "probit", "cloglog", "loglog", "cauchit")
     link_nm <- if (is.character(link)) link else link$name
     if (!link_nm %in% okLinks) {
         stop("the ordinal family only supports these links: ",
