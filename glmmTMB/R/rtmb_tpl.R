@@ -24,6 +24,7 @@ logit_inverse_linkfun_rtmb <- function(eta, link) {
     probit = RTMB::pnorm(eta, log.p = TRUE) -
       RTMB::pnorm(eta, lower.tail = FALSE, log.p = TRUE),
     cloglog = RTMB::logspace_sub(exp(eta), 0),
+    loglog = -RTMB::logspace_sub(exp(-eta), 0),
     {
       mu <- switch(
         link_name,
@@ -32,6 +33,7 @@ logit_inverse_linkfun_rtmb <- function(eta, link) {
         sqrt = eta * eta,
         inverse = 1 / eta,
         lambertW = exp(eta) * exp(exp(eta)),
+        cauchit = 0.5 + atan(eta) / pi,
         stop("link not yet implemented for binomial: ", link_name)
       )
       log(mu) - log1p(-mu)
@@ -47,6 +49,7 @@ log_inverse_linkfun_rtmb <- function(eta, link) {
     link_name,
     log = eta,
     logit = -RTMB::logspace_add(0, -eta),
+    loglog = -exp(-eta),
     {
       mu <- switch(
         link_name,
@@ -56,6 +59,7 @@ log_inverse_linkfun_rtmb <- function(eta, link) {
         sqrt = eta * eta,
         inverse = 1 / eta,
         lambertW = exp(eta) * exp(exp(eta)),
+        cauchit = 0.5 + atan(eta) / pi,
         stop("link not yet implemented for log inverse-link: ", link_name)
       )
       log(mu)
@@ -100,6 +104,8 @@ linkfun_rtmb <- function(mu, link) {
     logit = log(mu) - log1p(-mu),
     probit = stats::qnorm(mu),
     cloglog = log(-log1p(-mu)),
+    loglog = -log(-log(mu)),
+    cauchit = tan(pi * (mu - 0.5)),
     inverse = 1 / mu,
     lambertW = stop("linkfun for lambertW not yet implemented"),
     stop("link not yet implemented for prediction aggregation: ", link_name)
@@ -296,6 +302,8 @@ rtmb_tpl <- function(parameters, data) {
     logit = 1 / (1 + exp(-eta)),
     probit = RTMB::pnorm(eta),
     cloglog = -expm1(-exp(eta)),
+    loglog = exp(-exp(-eta)),
+    cauchit = 0.5 + atan(eta) / pi,
     inverse = 1 / eta,
     lambertW = exp(eta) * exp(exp(eta)),
     stop("link not yet implemented: ", link_name)

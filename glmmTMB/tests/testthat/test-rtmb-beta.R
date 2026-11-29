@@ -211,6 +211,35 @@ test_that("beta: probit link", {
   )
 })
 
+test_that("beta: loglog link", {
+  local_useRTMB(TRUE)
+  m_rtmb <- glmmTMB(
+    y ~ x,
+    family = beta_family(link = "loglog"),
+    data = beta_dat,
+    se = FALSE
+  )
+
+  glmmTMB::useRTMB(FALSE)
+  m_tmb <- glmmTMB(
+    y ~ x,
+    family = beta_family(link = "loglog"),
+    data = beta_dat,
+    se = FALSE
+  )
+
+  expect_equal(
+    as.numeric(logLik(m_rtmb)),
+    as.numeric(logLik(m_tmb)),
+    tolerance = 1e-6
+  )
+  expect_equal(
+    fixef(m_rtmb)$cond,
+    fixef(m_tmb)$cond,
+    tolerance = tol_fixef
+  )
+})
+
 test_that("beta: zero-inflation fixed effects", {
   local_useRTMB(TRUE)
   m_rtmb <- glmmTMB(
