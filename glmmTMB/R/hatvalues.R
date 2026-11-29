@@ -1,53 +1,57 @@
-## Hat values (and other influence measures) for glmmTMB objects
-##
-## The hat values are the derivatives of the fitted values (on the response scale)
-## with respect to the corresponding observations.
-## @param model a \code{glmmTMB} model
-## @param diag Get diagonal only?
-## @param type \code{"full"}: all top-level parameters (fixed effects, covariance and
-## dispersion parameters) are treated as functions of the data.
-## \code{"conditional"}: covariance, dispersion and other non-fixed-effect top-level
-## parameters are held at their estimates, and the fixed effects (conditional and
-## zero-inflation) are treated jointly with the random effects, i.e. as the joint
-## conditional mode given the covariance parameters (the definition used by
-## \code{lme4}). The conditional version is much faster and uses much less memory when
-## the model has many covariance parameters (e.g. reduced-rank (\code{rr}) terms),
-## since the memory used by the full version scales with
-## (number of observations) x (number of top-level parameters).
-## For non-Gaussian responses the fixed-effect estimates are not exactly the joint
-## conditional mode (glmmTMB maximizes the Laplace-approximated marginal likelihood),
-## so the conditional hat values are an approximation to the leverage holding the
-## covariance parameters fixed.
-## @param \dots unused: for method compatibility only
-## @examples
-## fm0 <- glmmTMB(weight ~ Time, data=ChickWeight)
-## fm1 <- lm(weight ~ Time, data = ChickWeight)
-## all.equal(hatvalues(fm0), unname(hatvalues(fm1)))
-## fm2 <- glmmTMB(weight ~ Time + diag(Time | Chick), data=ChickWeight)
-## fm3 <- lme4::lmer(weight ~ Time + (Time || Chick), data = ChickWeight, REML = FALSE)
-## all.equal(hatvalues(fm2, type = "conditional"), unname(hatvalues(fm3)), tolerance = 1e-5)
-## @importFrom stats hatvalues
-## @export
-hatvalues.glmmTMB <- function(model, diag=TRUE, type = c("full", "conditional"), ...) {
-
-    ## FIXME: don't depend on RTMB
-    ##  (GetTape, MakeTape, TMB::config() below)
-    if (requireNamespace("RTMB")) {
-        dyn.load(system.file("libs", TMB::dynlib("RTMB"), package = "RTMB"))
-    } else {
-        warning("sorry, computing hatvalues currently requires that the RTMB package be installed")
-        return(rep(NA, length=nobs(model)))
-    }
-
+#' Hat values (and other influence measures) for glmmTMB objects
+#'
+#' The hat values are the derivatives of the fitted values (on the response
+#' scale) with respect to the corresponding observations.
+#' \code{rstudent} returns studentized deviance residuals based on them.
+#'
+#' The conditional version is much faster and uses much less memory when the
+#' model has many covariance parameters (e.g. reduced-rank (\code{rr}) terms),
+#' since the memory used by the full version scales with (number of
+#' observations) x (number of top-level parameters).
+#'
+#' For non-Gaussian responses the fixed-effect estimates are not exactly the
+#' joint conditional mode (glmmTMB maximizes the Laplace-approximated marginal
+#' likelihood), so the conditional hat values are an approximation to the
+#' leverage holding the covariance parameters fixed.
+#'
+#' @param model a \code{glmmTMB} model
+#' @param diag Get diagonal only?
+#' @param type \code{"conditional"} (the default) or \code{"full"}.
+#' \code{"conditional"}: covariance, dispersion and other non-fixed-effect
+#' top-level parameters are held at their estimates, and the fixed effects
+#' (conditional and zero-inflation) are treated jointly with the random effects,
+#' i.e. as the joint conditional mode given the covariance parameters (the
+#' definition used by \code{lme4}).
+#' \code{"full"}: all top-level parameters (fixed effects,
+#' covariance and dispersion parameters) are treated as functions of the data.
+#' The full version is not yet available for models fitted with the RTMB
+#' back end. See Details.
+#' @param \dots unused: for method compatibility only
+#' @examples
+#' fm0 <- glmmTMB(weight ~ Time, data=ChickWeight)
+#' fm1 <- lm(weight ~ Time, data = ChickWeight)
+#' all.equal(hatvalues(fm0), unname(hatvalues(fm1)))
+#' fm2 <- glmmTMB(weight ~ Time + diag(Time | Chick), data=ChickWeight)
+#' fm3 <- lme4::lmer(weight ~ Time + (Time || Chick), data = ChickWeight, REML = FALSE)
+#' all.equal(hatvalues(fm2), unname(hatvalues(fm3)), tolerance = 1e-5)
+#' @importFrom stats hatvalues
+#' @export
+hatvalues.glmmTMB <- function(model, diag=TRUE, type = c("conditional", "full"), ...) {
     check_dots(...)
     type <- match.arg(type)
     if (type == "conditional") return(hatvalues_conditional(model, diag = diag))
+    if (!is.null(model$obj$env$rtmb_data_env)) {
+        stop("type = \"full\" is not yet available for models fitted with ",
+             "the RTMB back end (useRTMB(TRUE)); use type = \"conditional\"",
+             call. = FALSE)
+    }
     has.random <- any(model$obj$env$lrandom())
     obj <- model$obj
     ## We mess with these... (cleanup on exit!)
     restore.on.exit <- c("ADreport",
                          "parameters",
-                         "data")
+                         "data",
+                         "type")
     oldvars <- sapply(restore.on.exit, get, envir=obj$env, simplify=FALSE)
     restore.oldvars <- function(){
         for(var in names(oldvars)) assign(var, oldvars[[var]], envir=obj$env)
@@ -79,6 +83,10 @@ hatvalues.glmmTMB <- function(model, diag=TRUE, type = c("full", "conditional"),
     ## Note: length(yobs) much greater that length(theta)
     ##       ==> Reverse mode AD is suitable !
     ## #################################################################
+    ## Only the ADFun tapes are used: building ADGrad (and, with ADreport =
+    ## TRUE below, ADGrad for the nobs-dimensional mu) costs several GB on
+    ## large models
+    obj$env$type <- "ADFun"
     ## Move 'yobs' from data -> parameters (preserve C++ template order!)
     obj$env$parameters <- c(list(yobs = yobs), obj$env$parameters)
     obj$env$data$yobs <- NULL
@@ -296,8 +304,9 @@ lev_tapes_rtmb <- function(obj, parhat) {
          restore = function() NULL, objects = list(obj_y, obj_mu))
 }
 
-## @export
-## @importFrom stats rstudent
+#' @rdname hatvalues.glmmTMB
+#' @importFrom stats rstudent
+#' @export
 rstudent.glmmTMB <- function (model, ...) {
     ## FIXME: more careful about 0-weight, na.exclude, naming, etc.
     ## NOT consistent with stats:::rstudent.lm [res/(infl$sigma * sqrt(1 - infl$hat))]

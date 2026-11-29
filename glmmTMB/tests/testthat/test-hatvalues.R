@@ -48,6 +48,21 @@ test_that("conditional hat values agree between back ends for GLMMs", {
     expect_equal(h_map, h0, tolerance = 1e-6)
 })
 
+test_that("the default type is \"conditional\"", {
+    m <- glmmTMB(count ~ mined + (1 | site), family = poisson,
+                 data = Salamanders)
+    expect_identical(hatvalues(m), hatvalues(m, type = "conditional"))
+})
+
+test_that("type = \"full\" gives a clear error on the RTMB back end", {
+    old <- glmmTMB::useRTMB()
+    on.exit(glmmTMB::useRTMB(old))
+    glmmTMB::useRTMB(TRUE)
+    m <- glmmTMB(count ~ mined + (1 | site), family = poisson,
+                 data = Salamanders)
+    expect_error(hatvalues(m, type = "full"), "not yet available")
+})
+
 test_that("hatvalues() leaves the fitted object usable", {
     old <- glmmTMB::useRTMB()  ## (useRTMB(flag) returns the new setting)
     on.exit(glmmTMB::useRTMB(old))

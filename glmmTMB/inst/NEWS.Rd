@@ -5,6 +5,24 @@
 \encoding{UTF-8}
 
 \section{CHANGES IN VERSION 1.1.15.9000}{
+  \subsection{NEW FEATURES}{
+    \itemize{
+      \item new \code{hatvalues()} and \code{rstudent()} methods. Hat values
+      are the derivatives of the fitted values (response scale) with
+      respect to the observations, computed by automatic differentiation.
+      The default, \code{type = "conditional"}, holds covariance and
+      dispersion parameters at their estimates and treats the fixed and
+      random effects jointly (the \code{lme4} definition; it matches
+      \code{lme4::hatvalues()} for LMMs); it works with both the TMB and
+      RTMB back ends. \code{type = "full"} also treats the covariance and
+      dispersion parameters as functions of the data; it is available only
+      for the TMB back end and is much slower, with memory that grows with
+      (number of observations) x (number of parameters). Both handle
+      models with \code{map}. \code{rstudent()} does not yet account for
+      the change in dispersion when an observation is dropped
+      (GH #1065, Kasper Kristensen)
+    }
+  }
   \subsection{USER-VISIBLE CHANGES}{
     \itemize{
       \item For \code{ordbeta}, simulation now matches the fitted endpoint

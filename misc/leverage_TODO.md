@@ -22,7 +22,7 @@
 ## To do
 
 ### Testing
-- [ ] Turn the ad hoc checks into `tests/testthat` tests (`tests/testthat/test-hatvalues.R` so far covers the conditional version: vs `lme4::hatvalues` for an LMM on both back ends, TMB vs RTMB for Poisson, ZI and mapped-`beta` GLMMs, and that the object is left usable):
+- [ ] Turn the ad hoc checks into `tests/testthat` tests (`tests/testthat/test-hatvalues.R` so far covers the conditional version and the default `type`: vs `lme4::hatvalues` for an LMM on both back ends, TMB vs RTMB for Poisson, ZI and mapped-`beta` GLMMs, and that the object is left usable):
   - no-RE model vs `lm`;
   - `diag = FALSE` diagonal vs `diag = TRUE`;
   - a small brute-force comparison (full and conditional).
@@ -36,11 +36,11 @@
 - [ ] Scaling of the conditional version beyond nobs = 8000 (e.g. ntax = 400). Also models with many fixed effects (e.g. `0 + taxon` intercepts), where the `beta` row of Hxx is dense.
 
 ### Code
-- [ ] Restrict `env$type` to `"ADFun"` in the full version too (path 2 retapes with `ADreport = TRUE`).
+- [x] Restrict `env$type` to `"ADFun"` in the full version too. Values unchanged; no memory difference on a 4000-obs Poisson GLMM (there `newton()` dominates); not yet measured on a large rr model.
 - [ ] Full version for rr models: restrict path 1's `newton()` to a subset of parameters, or compute J by the implicit function theorem from the fitted Hessian of the fixed effects.
-- [ ] RTMB is now in Imports (for the RTMB back end), so depending on it is no longer the problem; the `requireNamespace()`/`dyn.load()` preamble in `hatvalues.glmmTMB()` can go. What remains is the binary-compatibility requirement below.
+- [x] Removed the `requireNamespace()`/`dyn.load()` preamble (RTMB is in Imports; `RTMB::` calls load its DLL). What remains is the binary-compatibility requirement below.
 - [ ] `TMB:::solveSubset` is private: export it from TMB or copy it.
 - [ ] `src/Makevars`: `RTMB::GetTape()` on a TMB-back-end fit hands glmmTMB's tape pointer to RTMB's DLL, so glmmTMB must be built like RTMB (TMBad, no OpenMP, `-DTMBAD_INDEX_TYPE=uint64_t`); `-DTMB_MAX_ORDER=4` is needed for `newton()`. These changes must be resolved before merging. Option: compute on an RTMB-back-end version of the model (whose tapes live in RTMB's DLL), which the conditional version now supports, and leave `Makevars` alone. Still to check: the RTMB back end's coverage of families/covariance structures, and whether RTMB's own build allows `newton()` to the order the full version needs.
 - [ ] rr terms allocate ntax x nsubj spherical u's, but only d x nsubj enter the linear predictor. Map the rest off, or allocate rank x blockReps (separate PR: touches startVals, ranef, simulate, fix_simcode).
 - [ ] `rstudent.glmmTMB`: account for sigma(-i), handle zero weights, `na.exclude` and naming.
-- [ ] Decide the default `type`. "full" is the more complete definition; "conditional" is much cheaper and matches `lme4`.
+- [x] Default `type` is now "conditional" (much cheaper, matches `lme4`); "full" is available on request.
