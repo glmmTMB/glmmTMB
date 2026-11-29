@@ -5,6 +5,21 @@
 \encoding{UTF-8}
 
 \section{CHANGES IN VERSION 1.1.15.9000}{
+  \subsection{NEW FEATURES}{
+    \itemize{
+      \item \code{ordinal()} now accepts the \code{"loglog"} and
+      \code{"cauchit"} links, in addition to \code{"logit"},
+      \code{"probit"} and \code{"cloglog"}, giving the five links of
+      \code{ordinal::clm}. Fits agree with \code{ordinal::clm}, and for
+      \code{"loglog"} also with \code{MASS::polr(method = "loglog")}.
+      The probability modes of \code{emmeans()} work with both links
+      \item \code{beta_family()} now accepts \code{link = "loglog"},
+      where \eqn{\mu = \exp(-\exp(-\eta))}, also on the RTMB back end;
+      \code{emmeans(., type = "response")} back-transforms through it.
+      The link is not available for \code{binomial()}, since base R's
+      \code{binomial()} does not accept it (GH #1331)
+    } % itemize
+  } % new features
   \subsection{USER-VISIBLE CHANGES}{
     \itemize{
       \item Starting values for the amount of smoothing in the main
@@ -73,6 +88,10 @@
   } % user-visible changes
   \subsection{BUG FIXES}{
     \itemize{
+      \item \code{binomial(link = "cauchit")} and
+      \code{beta_family(link = "cauchit")} models stopped with
+      \dQuote{negative log-likelihood is NaN at starting parameter
+      values}; they now fit, on both the TMB and RTMB back ends
       \item \code{fixef_disp} priors with named or blank \code{coef} now match
       dispersion fixed-effect parameters (previously \code{compsyn} mapped
       \code{disp} to \code{"d"} rather than \code{"disp"}, causing named
