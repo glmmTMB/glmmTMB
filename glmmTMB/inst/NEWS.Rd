@@ -9,15 +9,15 @@
     \itemize{
       \item \code{ordinal()} now accepts the \code{"loglog"} and
       \code{"cauchit"} links, in addition to \code{"logit"},
-      \code{"probit"} and \code{"cloglog"}, giving the five links of
-      \code{ordinal::clm}. Fits agree with \code{ordinal::clm}, and for
+      \code{"probit"} and \code{"cloglog"}; \code{ordinal::clm} offers
+      all five. Fits agree with \code{ordinal::clm}, and for
       \code{"loglog"} also with \code{MASS::polr(method = "loglog")}.
       The probability modes of \code{emmeans()} work with both links
       \item \code{beta_family()} now accepts \code{link = "loglog"},
       where \eqn{\mu = \exp(-\exp(-\eta))}, also on the RTMB back end;
       \code{emmeans(., type = "response")} back-transforms through it.
-      The link is not available for \code{binomial()}, since base R's
-      \code{binomial()} does not accept it (GH #1331)
+      Base R's \code{binomial()} does not accept
+      \code{link = "loglog"} (GH #1331)
     } % itemize
   } % new features
   \subsection{USER-VISIBLE CHANGES}{
@@ -57,7 +57,8 @@
       \code{ordinal} family (the response residual is on the
       category-index scale, so the GLM working residual is not defined)
       \item \code{ordinal()} now gives an error for links other than
-      \code{"logit"}, \code{"probit"} and \code{"cloglog"}
+      \code{"logit"}, \code{"probit"}, \code{"cloglog"}, \code{"loglog"}
+      and \code{"cauchit"}
       \item an \code{ordinal} response with an empty category (integer
       codes) or an unused factor level now gives a warning that names it;
       a character or logical response now gives an error that names the
