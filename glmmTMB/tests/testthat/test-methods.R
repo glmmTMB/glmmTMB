@@ -931,7 +931,10 @@ test_that("vcov(full=TRUE) with non-NA mapped parameters", {
     v1 <- vcov(M0_map, full = TRUE)
     expect_identical(dim(v0), dim(v1))
     expect_true(!any(is.na(v0)))
-    expect_equal(sum(is.na(v1)), 153L)
+    ## the ten SDs tied via 'map' get identical rows, not NA
+    expect_false(anyNA(v1))
+    th <- grep("^theta", rownames(v1))[1:10]
+    for (i in th[-1]) expect_equal(v1[i, ], v1[th[1], ])
 })
 
 # This test started also giving a warning on os "mac".

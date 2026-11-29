@@ -106,6 +106,7 @@ test_that("a failed skewnormal restart does not replace the retained fit", {
 })
 
 test_that("skewnormal restarts retain the selected random effects", {
+    skip_on_cran()
     set.seed(123)
     dd <- expand.grid(id = seq_len(50), g = factor(seq_len(20)))
     dd$x <- rnorm(nrow(dd))

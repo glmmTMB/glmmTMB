@@ -7,6 +7,22 @@
 \section{CHANGES IN VERSION 1.1.15.9000}{
   \subsection{USER-VISIBLE CHANGES}{
     \itemize{
+      \item For \code{ordbeta}, simulation now matches the fitted endpoint
+      probabilities in TMB and RTMB. \code{type="response"} returns the full
+      mean and its standard error includes cutoff uncertainty;
+      \code{type="conditional"} retains the interior beta mean.
+      The variance function requires precision \code{phi} and link-scale
+      \code{cutpoints}, with optional \code{eta}; Pearson and working residuals
+      use the full moments and mean derivative, including zero inflation.
+      Both cutoffs are labelled in printed fits and included in summaries
+      with model-based standard errors. Simulated values for a given seed
+      change (GH #1359, item 1).
+      The \code{ordbeta()} family now warns for links other than \code{logit},
+      \code{probit}, and \code{cloglog}, explaining that their inverse links
+      can return values outside (0, 1).
+      Formula references: Kubinec (2023, \doi{10.1017/pan.2022.20});
+      Ospina and Ferrari (2010, \doi{10.1007/s00362-008-0125-4});
+      Oehlert (1992, \doi{10.1080/00031305.1992.10475842}).
       \item Starting values for the amount of smoothing in the main
       (conditional) model now take account of the response and smooth terms.
       This applies to Gaussian, Poisson, negative-binomial, binomial, beta,
@@ -50,6 +66,25 @@
       \item \code{simulate_new()} now supports the \code{ordinal} family;
       the number of categories comes from \code{newparams$psi}, and each
       simulation is an ordered factor
+      \item \code{vcov()} no longer warns about combining \code{map} with
+      rank deficiency, since that combination now gives the matrix of the
+      equivalent fit without \code{map}; the warning also came for any
+      rank-deficient \code{zi} or \code{disp} model without a \code{map}
+      (GH #1377, Paul Schmidt)
+      \item \code{bread()} now returns the covariance matrix of the
+      estimated parameters (\code{vcov(., include_nonest = FALSE)}), in the
+      order \code{estfun()} uses (by the levels of a \code{map} factor),
+      with each row named after the first coefficient (with
+      \code{full = TRUE}, parameter) that its estimated parameter belongs
+      to; it no longer has rows for coefficients (with \code{full = TRUE},
+      parameters) fixed via \code{map}, or for coefficients dropped for
+      rank deficiency, also without a \code{map}. \code{estfun()} names its
+      columns the same way; before, it named them in the order of the
+      coefficients and parameters and failed whenever a parameter was tied
+      or fixed via \code{map} (also through the internal \code{map} of
+      \code{propto()}), coefficients were dropped, or the dispersion model
+      had no fixed effects. \code{sandwich()}, \code{vcovHC()} and
+      \code{vcov(., sandwich = TRUE)} now work for such models (GH #1377, Paul Schmidt)
     } % itemize
   } % user-visible changes
   \subsection{BUG FIXES}{
@@ -60,6 +95,13 @@
       the stationary zero-shape solution for skewed data (GH #1375).
       It adds two optimizer runs for these fits; nonzero shape starts and
       fixed shape parameters are unchanged.
+      \item \code{fixef_disp} priors with named or blank \code{coef} now match
+      dispersion fixed-effect parameters (previously \code{compsyn} mapped
+      \code{disp} to \code{"d"} rather than \code{"disp"}, causing named
+      coefficients to error and blank \code{coef} to be silently dropped);
+      blank \code{coef} priors on an empty component now error instead of
+      dropping silently, and \code{sparseX = c(cond = TRUE)} preserves
+      fixed-effect names for priors (GH #1372).
       \item With the RTMB back end, \code{simulate()} now applies the
       factor loadings to \code{rr()} random effects (they were
       previously simulated as independent N(0,1) values), and works for
@@ -107,6 +149,15 @@
       without dispersion; \code{dof_satt()},
       \code{summary(., ddf = "satterthwaite")}, \code{emmeans()} and
       \code{confint()} now work for such models (GH #1344)
+      \item \code{vcov()} returned the covariance matrix of the estimated
+      parameters in the order of the levels of a \code{map} factor on
+      \code{beta}, \code{betazi} or \code{betadisp}, but labelled it in the
+      order of the coefficients. When the levels were not in coefficient
+      order and no coefficients were tied, \code{summary()} showed
+      standard errors at the wrong coefficients, \code{sandwich()} and
+      \code{vcovHC()} put their values at the wrong coefficients, and
+      \code{car::Anova()} could be wrong when the map also fixed a
+      coefficient or the model was rank deficient (GH #1377, Paul Schmidt)
       \item an \code{ordinal} fit with a user \code{map} on another
       parameter vector (e.g. \code{map = list(betazi = factor())}) no
       longer leaves the fixed-effect intercept free: partial matching of
@@ -160,6 +211,33 @@
       other families with a family parameter (\code{psi}) and random
       effects, a \code{parm} that names that parameter now gives an error
       instead of a random-effect row
+      \item for the \code{ordinal} family, a \code{psi} map that ties
+      elements to each other (e.g. \code{map = list(psi = factor(c(1,
+      1)))}) gave \code{NA} threshold standard errors in \code{summary()},
+      Wald \code{confint()} and \code{emmeans()}, and a \code{beta} map
+      that ties coefficients gave \code{NA} standard errors in
+      \code{emmeans()}. When the levels of a
+      \code{psi} map were out of first-appearance order,
+      \code{vcov(., full = TRUE)} also put the variances on the wrong
+      \code{psi} rows, and \code{confint(method = "uniroot")} profiled the
+      wrong element for a threshold label (GH #1363, GH #1360)
+      \item when the levels of a \code{map} were out of first-appearance
+      order (e.g. \code{map = list(beta = factor(c(2, 1, 3)))}),
+      \code{vcov(., full = TRUE)} put the variances of the mapped
+      parameters on the wrong rows, and \code{confint()} gave
+      coefficients the wrong intervals. Both are fixed. The rows of
+      \code{vcov(., include_nonest = FALSE)} (with or without
+      \code{full = TRUE}) now follow the levels of the \code{map}, the
+      order in which TMB estimates the parameters, as \code{bread()}
+      does; the rows of \code{confint()} stay in coefficient order, as in
+      \code{summary()} (GH #1363)
+      \item \code{vcov(., full = TRUE)} gave \code{NA} rows and columns to
+      all but the first of a set of parameters tied to each other via
+      \code{map} (e.g. \code{map = list(theta = factor(c(1, 1, 2)))}); they
+      now get identical, perfectly correlated rows and columns, as
+      \code{vcov()} already gives tied fixed-effect coefficients.
+      Parameters fixed via \code{map}, and coefficients dropped for rank
+      deficiency, still get \code{NA} (GH #1371)
     } % itemize
   } % bug fixes
 } % 1.1.15.9000
