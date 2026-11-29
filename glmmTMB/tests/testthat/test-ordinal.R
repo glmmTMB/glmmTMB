@@ -260,7 +260,7 @@ test_that("ordinal numerical robustness at extreme parameters", {
         ff <- fitTMB(obj, doOptim = FALSE)
         for (b in c(30, -30)) {
             p0 <- ff$par
-            p0[names(p0) == "beta"] <- c(0, b)
+            p0[names(p0) == "beta"] <- b
             expect_true(is.finite(ff$fn(p0)))
             expect_false(anyNA(ff$gr(p0)))
             expect_true(all(is.finite(ff$gr(p0))))
