@@ -2,7 +2,7 @@
 #'
 #' The hat values are the derivatives of the fitted values (on the response
 #' scale) with respect to the corresponding observations.
-#' \code{rstudent} returns studentized deviance residuals based on them.
+#' \code{rstudent} returns studentized residuals based on them.
 #'
 #' The conditional version is much faster and uses much less memory when the
 #' model has many covariance parameters (e.g. reduced-rank (\code{rr}) terms),
@@ -13,6 +13,30 @@
 #' joint conditional mode (glmmTMB maximizes the Laplace-approximated marginal
 #' likelihood), so the conditional hat values are an approximation to the
 #' leverage holding the covariance parameters fixed.
+#'
+#' For binomial-type families the response is a number of successes out of
+#' \code{size} trials and the fitted value a probability; the hat values are
+#' scaled to the proportion scale, as in \code{glm}.
+#'
+#' The derivatives use the observed Hessian of the log-likelihood. For
+#' models without random effects and a canonical link they equal the
+#' \code{glm} hat values; for non-canonical links they differ slightly from
+#' \code{glm}'s, which use the Fisher (expected) weights.
+#'
+#' \code{rstudent} follows \code{stats:::rstudent.glm}: Pearson residuals
+#' divided by \eqn{\sqrt{1 - h_i}}{sqrt(1 - h_i)}. For families whose Pearson
+#' residuals leave out an estimated dispersion (Gaussian and Gamma with a
+#' constant dispersion; see \code{\link{residuals.glmmTMB}}), they are also
+#' divided by \eqn{\sigma_{(i)}}{sigma_(i)}, the dispersion estimated
+#' without observation \eqn{i}, computed from the Pearson residuals with
+#' \eqn{n - p - 1} degrees of freedom, where \eqn{p} is the sum of the hat
+#' values (the rank of the model matrix, for models without random effects).
+#' For models with random effects \eqn{\sigma_{(i)}}{sigma_(i)} is an
+#' approximation that does not refit the model.
+#'
+#' With \code{na.action = na.exclude} the results are padded with \code{NA}
+#' for the omitted observations; \code{rstudent} also gives \code{NA} for
+#' observations with zero weight.
 #'
 #' @param model a \code{glmmTMB} model
 #' @param diag Get diagonal only?
@@ -26,6 +50,7 @@
 #' covariance and dispersion parameters) are treated as functions of the data.
 #' The full version is not yet available for models fitted with the RTMB
 #' back end. See Details.
+#' For \code{rstudent}, the type of hat values used.
 #' @param \dots unused: for method compatibility only
 #' @examples
 #' fm0 <- glmmTMB(weight ~ Time, data=ChickWeight)
@@ -53,6 +78,7 @@ hatvalues.glmmTMB <- function(model, diag=TRUE, type = c("conditional", "full"),
     if (!is.null(size)) {
         h <- if (diag) h * size else sweep(as.matrix(h), 2, size, "*")
     }
+    if (diag) h <- napredict(attr(model$frame, "na.action"), h)
     h
 }
 
@@ -71,15 +97,8 @@ hatvalues_full <- function(model, diag = TRUE) {
     has.random <- any(model$obj$env$lrandom())
     obj <- model$obj
     ## We mess with these... (cleanup on exit!)
-    restore.on.exit <- c("ADreport",
-                         "parameters",
-                         "data",
-                         "type")
-    oldvars <- sapply(restore.on.exit, get, envir=obj$env, simplify=FALSE)
-    restore.oldvars <- function(){
-        for(var in names(oldvars)) assign(var, oldvars[[var]], envir=obj$env)
-    }
-    on.exit({restore.oldvars(); obj$retape()})
+    restore <- tmb_restorer(obj)  ## save the state before changing it
+    on.exit(restore())
     ## #################################################################
     ## Get derivatives of prediction
     ##
@@ -271,15 +290,29 @@ hatvalues_conditional <- function(model, diag = TRUE) {
 ## 'restore' undoes any changes to the object, and must run only after the
 ## tapes are no longer used (retaping replaces the ADFun they point into)
 
+## TMB back end: return a function that undoes the changes hatvalues()
+## makes to 'obj' (settings and data, then a retape). retape() also resets
+## the stored fit (last.par.best etc.) to the starting values; fitted(),
+## residuals() and predict() use last.par.best, so those are put back after
+## the retape
+tmb_restorer <- function(obj) {
+    env <- obj$env
+    settings <- mget(c("ADreport", "parameters", "data", "type"), envir = env)
+    fit_state <- mget(c("par", "last.par", "last.par1", "last.par2",
+                        "last.par.ok", "last.par.best", "value.best"),
+                      envir = env)
+    function() {
+        for (v in names(settings)) assign(v, settings[[v]], envir = env)
+        obj$retape()
+        for (v in names(fit_state)) assign(v, fit_state[[v]], envir = env)
+    }
+}
+
 ## TMB back end: retape the object, with yobs moved from data to parameters
 ## (in C++ template order), then with mu reported
 lev_tapes_tmb <- function(obj, parhat) {
     env <- obj$env
-    oldvars <- mget(c("ADreport", "parameters", "data", "type"), envir = env)
-    restore <- function() {
-        for (v in names(oldvars)) assign(v, oldvars[[v]], envir = env)
-        obj$retape()
-    }
+    restore <- tmb_restorer(obj)
     done <- FALSE
     on.exit(if (!done) restore())  ## on error
     ## only the ADFun tape is used; building ADGrad for the
@@ -328,19 +361,29 @@ lev_tapes_rtmb <- function(obj, parhat) {
 }
 
 #' @rdname hatvalues.glmmTMB
-#' @importFrom stats rstudent
+#' @importFrom stats rstudent napredict
 #' @export
-rstudent.glmmTMB <- function (model, ...) {
-    ## FIXME: more careful about 0-weight, na.exclude, naming, etc.
-    ## NOT consistent with stats:::rstudent.lm [res/(infl$sigma * sqrt(1 - infl$hat))]
+rstudent.glmmTMB <- function(model, type = c("conditional", "full"), ...) {
     check_dots(...)
+    type <- match.arg(type)
+    na.act <- attr(model$frame, "na.action")
+    ## all on the padded scale (NA for observations omitted by na.exclude)
     rp <- residuals(model, type = "pearson")
-    r <- residuals(model, type = "deviance")
-    hatval <- hatvalues(model)
-    r <- sign(r) * sqrt(r^2 + (hatval * rp^2)/(1 - hatval))
+    h <- hatvalues(model, type = type)
+    w <- model.weights(model$frame)  ## (the model frame is never padded)
+    if (is.null(w)) w <- rep(1, nrow(model$frame))
+    w <- napredict(na.act, w)
+    ok <- !is.na(h) & w != 0
+    r <- rep(NA_real_, length(rp))
+    names(r) <- names(rp)
+    r[ok] <- rp[ok] / sqrt(1 - h[ok])
+    if (pearson_unscaled(model) && estDisp(model)) {
+        ## leave-one-out dispersion, as influence(<glm>)$sigma
+        e2 <- rp[ok]^2
+        df <- sum(ok) - sum(h[ok]) - 1
+        r[ok] <- r[ok] / sqrt((sum(e2) - e2 / (1 - h[ok])) / df)
+    }
     r[is.infinite(r)] <- NaN
-    ## FIXME: account for infl$sigma
-    ## (sd when obs i is dropped); should divide
     r
 }
 

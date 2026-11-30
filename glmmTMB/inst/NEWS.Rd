@@ -18,8 +18,9 @@
       dispersion parameters as functions of the data; it is available only
       for the TMB back end and is much slower, with memory that grows with
       (number of observations) x (number of parameters). Both handle
-      models with \code{map}. \code{rstudent()} does not yet account for
-      the change in dispersion when an observation is dropped
+      models with \code{map}. \code{rstudent()} follows
+      \code{rstudent.glm()} (Pearson residuals, and a leave-one-out
+      dispersion for Gaussian and Gamma families)
       (GH #1065, Kasper Kristensen)
     }
   }
@@ -107,6 +108,10 @@
   } % user-visible changes
   \subsection{BUG FIXES}{
     \itemize{
+      \item Pearson and deviance residuals of models with \code{weights}
+      and \code{na.action = na.exclude} were misaligned with the weights
+      after the first omitted observation (with a recycling warning)
+      (GH #1384)
       \item \code{fixef_disp} priors with named or blank \code{coef} now match
       dispersion fixed-effect parameters (previously \code{compsyn} mapped
       \code{disp} to \code{"d"} rather than \code{"disp"}, causing named

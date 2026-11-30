@@ -1,6 +1,6 @@
 # Leverage / hatvalues (PR #1065): status and to-do
 
-## Where things stand (2026-11-28)
+## Where things stand (2026-11-29)
 
 - `hatvalues(model, type = "full")` is Kasper's three-path calculation. Checked against brute-force refits for rr nbinom2, Poisson GLMM and LMM.
 - `hatvalues(model, type = "conditional")` holds covariance/dispersion parameters fixed and treats `beta`/`betazi` jointly with the random effects (the `lme4` definition). It needs no `newton()` and no third derivatives.
@@ -22,17 +22,17 @@
 ## To do
 
 ### Testing
-- [ ] Turn the ad hoc checks into `tests/testthat` tests (`tests/testthat/test-hatvalues.R` so far covers the conditional version and the default `type`: vs `lme4::hatvalues` for an LMM on both back ends, vs `lme4`'s formula with working weights for binomial and Poisson GLMMs (`lme4::hatvalues()` itself is wrong for GLMMs, lme4/lme4#1034), vs `glm()` for binomial with size > 1, TMB vs RTMB for Poisson, ZI and mapped-`beta` GLMMs, and that the object is left usable):
-  - no-RE model vs `lm`;
-  - `diag = FALSE` diagonal vs `diag = TRUE`;
-  - a small brute-force comparison (full and conditional).
-- [ ] Brute-force step size: use eps of about 1e-2. With eps = 1e-4 the refit stops at its starting optimum and gives wrong leverages, e.g. identical values for different observations in an LMM. `leverage_brute()` (misc/leverage_funs.R) defaults to 1e-3, so check earlier comparisons made with it.
+- [ ] Check thoroughly that `hatvalues()` and `rstudent()` do *not* corrupt the original fit, for both types, both back ends, and a range of models (RE/no RE, ZI, dispformula, `map`, rr, binomial with size > 1, `na.exclude`, weights). Compare a full snapshot of `obj$env` (`par`, `last.par*`, `value.best`, `parameters`, `data`, `type`, `ADreport`, `random`, ...) and the output of the downstream methods (`fitted`, `residuals`, `predict` with and without `se.fit`, `vcov`, `summary`, `ranef`, `confint`, `simulate` with a seed, `profile`, `logLik`, `update`), without evaluating `obj$fn()` in between, since that repairs `last.par.best` and hides damage. Also check after an error inside `hatvalues()`.
+  - Found so far (fixed): on the TMB back end the final `obj$retape()` reset `last.par.best`, `last.par` and `value.best` to the starting values, so `fitted()`/`residuals()` (and therefore `rstudent()`) used all-zero parameters afterwards. The old "object usable" test missed it because it called `obj$fn(fit$par)` before `predict()`. `tmb_restorer()` now restores them; `test-hatvalues.R` checks the state and several methods for one Poisson GLMM.
+- [x] `tests/testthat/test-hatvalues.R` covers: the default `type`; vs `lme4::hatvalues` for an LMM on both back ends; vs `lme4`'s formula with working weights for binomial and Poisson GLMMs (`lme4::hatvalues()` itself is wrong for GLMMs, lme4/lme4#1034); vs `glm()` for binomial with size > 1; vs `lm()` for a no-RE model (both types); `diag = FALSE` diagonal vs `diag = TRUE` (both types, LMM and Poisson GLMM); brute-force refits (both types, LMM and Poisson GLMM; `skip_on_cran()`); TMB vs RTMB for Poisson, ZI and mapped-`beta` GLMMs; mapped vs equivalent unmapped fits; `rstudent()` vs `glm()` (Gaussian, Poisson, binomial, `na.exclude`, zero weights); and that the object is left unchanged.
+- [ ] Brute-force step size: eps must be large relative to the optimizer tolerance *on the response scale*. With eps = 1e-4 the refit stops at its starting optimum (identical leverages for different observations in an LMM), and eps = 1e-2 on `sleepstudy` (y ~ 300) still gave the full version 2.5% errors. The test uses eps = 0.01 * sd(y) and positive responses (Poisson y - eps must be >= 0). `leverage_brute()` (misc/leverage_funs.R) defaults to 1e-3, so check earlier comparisons made with it.
 - [ ] More families and model types:
   - Beta, Gamma, Tweedie, truncated families;
   - `dispformula` with random effects;
   - zero-inflation with random effects (works; negative hat values for y = 0 appear in both versions and look genuine, but need a sanity check);
   - `weights`, offsets, NA handling (`na.exclude`).
 - [ ] Discrete responses: decide whether d mu / d y is the right definition. The derivative is taken as though y were continuous.
+- Non-canonical links: the derivatives use the observed Hessian, so for no-RE models they differ slightly from `glm()`'s hat values, which use Fisher weights (Gamma/log: max difference 4e-3, sum 1.977 vs 2). Observed is probably the more accurate; documented in `?hatvalues.glmmTMB`.
 - [ ] Scaling of the conditional version beyond nobs = 8000 (e.g. ntax = 400). Also models with many fixed effects (e.g. `0 + taxon` intercepts), where the `beta` row of Hxx is dense.
 
 ### Code
@@ -44,5 +44,6 @@
 - [ ] `TMB:::solveSubset` is private: export it from TMB or copy it.
 - [ ] `src/Makevars`: `RTMB::GetTape()` on a TMB-back-end fit hands glmmTMB's tape pointer to RTMB's DLL, so glmmTMB must be built like RTMB (TMBad, no OpenMP, `-DTMBAD_INDEX_TYPE=uint64_t`); `-DTMB_MAX_ORDER=4` is needed for `newton()`. These changes must be resolved before merging. Option: compute on an RTMB-back-end version of the model (whose tapes live in RTMB's DLL), which the conditional version now supports, and leave `Makevars` alone. Still to check: the RTMB back end's coverage of families/covariance structures, and whether RTMB's own build allows `newton()` to the order the full version needs.
 - [ ] rr terms allocate ntax x nsubj spherical u's, but only d x nsubj enter the linear predictor. Map the rest off, or allocate rank x blockReps (separate PR: touches startVals, ranef, simulate, fix_simcode).
-- [ ] `rstudent.glmmTMB`: account for sigma(-i), handle zero weights, `na.exclude` and naming.
+- [x] `rstudent.glmmTMB` follows `stats:::rstudent.glm` in current R: Pearson residuals / sqrt(1 - h), and also / sigma(-i) (leave-one-out, from Pearson residuals, df = n - sum(h) - 1) when the Pearson residuals leave out an estimated dispersion (`pearson_unscaled()` and `estDisp()`: Gaussian, Gamma). `NA` for zero weights; `na.exclude` pads (and `hatvalues()` pads too); names from `residuals()`. Takes `type`. Matches `glm()` to ~1e-5. For RE models sigma(-i) is a no-refit approximation. Note `lme4::rstudent.merMod` still uses the older deviance-based formula / `sigma(model)`.
+- [x] Pre-existing bug found on the way (also on master): `residuals.glmmTMB()` didn't pad the weights with `na.exclude`, so weighted Pearson/deviance residuals were misaligned (GH #1384; fixed here with `napredict()`).
 - [x] Default `type` is now "conditional" (much cheaper, matches `lme4`); "full" is available on request.

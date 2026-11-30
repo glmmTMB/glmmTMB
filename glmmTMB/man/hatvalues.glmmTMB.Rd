@@ -7,7 +7,7 @@
 \usage{
 \method{hatvalues}{glmmTMB}(model, diag = TRUE, type = c("conditional", "full"), ...)
 
-\method{rstudent}{glmmTMB}(model, ...)
+\method{rstudent}{glmmTMB}(model, type = c("conditional", "full"), ...)
 }
 \arguments{
 \item{model}{a \code{glmmTMB} model}
@@ -23,14 +23,15 @@ definition used by \code{lme4}).
 \code{"full"}: all top-level parameters (fixed effects,
 covariance and dispersion parameters) are treated as functions of the data.
 The full version is not yet available for models fitted with the RTMB
-back end. See Details.}
+back end. See Details.
+For \code{rstudent}, the type of hat values used.}
 
 \item{\dots}{unused: for method compatibility only}
 }
 \description{
 The hat values are the derivatives of the fitted values (on the response
 scale) with respect to the corresponding observations.
-\code{rstudent} returns studentized deviance residuals based on them.
+\code{rstudent} returns studentized residuals based on them.
 }
 \details{
 The conditional version is much faster and uses much less memory when the
@@ -42,6 +43,30 @@ For non-Gaussian responses the fixed-effect estimates are not exactly the
 joint conditional mode (glmmTMB maximizes the Laplace-approximated marginal
 likelihood), so the conditional hat values are an approximation to the
 leverage holding the covariance parameters fixed.
+
+For binomial-type families the response is a number of successes out of
+\code{size} trials and the fitted value a probability; the hat values are
+scaled to the proportion scale, as in \code{glm}.
+
+The derivatives use the observed Hessian of the log-likelihood. For
+models without random effects and a canonical link they equal the
+\code{glm} hat values; for non-canonical links they differ slightly from
+\code{glm}'s, which use the Fisher (expected) weights.
+
+\code{rstudent} follows \code{stats:::rstudent.glm}: Pearson residuals
+divided by \eqn{\sqrt{1 - h_i}}{sqrt(1 - h_i)}. For families whose Pearson
+residuals leave out an estimated dispersion (Gaussian and Gamma with a
+constant dispersion; see \code{\link{residuals.glmmTMB}}), they are also
+divided by \eqn{\sigma_{(i)}}{sigma_(i)}, the dispersion estimated
+without observation \eqn{i}, computed from the Pearson residuals with
+\eqn{n - p - 1} degrees of freedom, where \eqn{p} is the sum of the hat
+values (the rank of the model matrix, for models without random effects).
+For models with random effects \eqn{\sigma_{(i)}}{sigma_(i)} is an
+approximation that does not refit the model.
+
+With \code{na.action = na.exclude} the results are padded with \code{NA}
+for the omitted observations; \code{rstudent} also gives \code{NA} for
+observations with zero weight.
 }
 \examples{
 fm0 <- glmmTMB(weight ~ Time, data=ChickWeight)
