@@ -89,6 +89,10 @@
   } % user-visible changes
   \subsection{BUG FIXES}{
     \itemize{
+      \item Pearson and deviance residuals of models with \code{weights}
+      and \code{na.action = na.exclude} were misaligned with the weights
+      after the first omitted observation (with a recycling warning)
+      (GH #1384)
       \item \code{fixef_disp} priors with named or blank \code{coef} now match
       dispersion fixed-effect parameters (previously \code{compsyn} mapped
       \code{disp} to \code{"d"} rather than \code{"disp"}, causing named
