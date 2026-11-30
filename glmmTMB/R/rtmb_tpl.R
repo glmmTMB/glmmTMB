@@ -263,8 +263,16 @@ rtmb_tpl <- function(parameters, data) {
   zi_predict_name <- zipredict_name_rtmb(ziPredictCode)
   ## Keep the original response for NA and structural-zero checks; OBS() may
   ## replace yobs with a simulation or OSA reference. During OSA calculations
-  ## yobs is moved from data into parameters, so data$yobs may be absent.
-  yobs_obs <- if (!is.null(data$yobs)) data$yobs else osa_value(yobs)
+  ## yobs is moved from data into parameters, so data$yobs may be absent;
+  ## hatvalues() also makes yobs a parameter, passing its values as
+  ## data$yobs_value.
+  yobs_obs <- if (!is.null(data$yobs)) {
+                  data$yobs
+              } else if (!is.null(data$yobs_value)) {
+                  data$yobs_value
+              } else {
+                  osa_value(yobs)
+              }
   yobs <- RTMB::OBS(yobs)
 
   nll <- 0

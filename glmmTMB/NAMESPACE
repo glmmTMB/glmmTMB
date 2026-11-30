@@ -18,6 +18,7 @@ S3method(formula,glmmTMB)
 S3method(getGroups,glmmTMB)
 S3method(getME,glmmTMB)
 S3method(has.intercept,glmmTMB)
+S3method(hatvalues,glmmTMB)
 S3method(isGLMM,glmmTMB)
 S3method(isLMM,glmmTMB)
 S3method(logLik,glmmTMB)
@@ -42,6 +43,7 @@ S3method(profile,glmmTMB)
 S3method(ranef,glmmTMB)
 S3method(refit,glmmTMB)
 S3method(residuals,glmmTMB)
+S3method(rstudent,glmmTMB)
 S3method(sandwich,default)
 S3method(sandwich,glmmTMB)
 S3method(sigma,glmmTMB)
@@ -221,6 +223,7 @@ importFrom(stats,
   formula,
   gaussian,
   getCall,
+  hatvalues,
   logLik,
   make.link,
   model.frame,
@@ -253,6 +256,7 @@ importFrom(stats,
   residuals,
   rnbinom,
   rnorm,
+  rstudent,
   runif,
   sd,
   setNames,
