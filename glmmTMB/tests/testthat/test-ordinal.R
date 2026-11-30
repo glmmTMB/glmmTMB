@@ -177,6 +177,41 @@ test_that("ordinal cloglog link matches ordinal::clm", {
     expect_equal(c(logLik(fit_ord_c)), c(logLik(fit_clm)), tolerance = 1e-5)
 })
 
+test_that("ordinal cauchit and loglog links match ordinal::clm", {
+    skip_if_not_installed("ordinal")
+    for (lnk in c("cauchit", "loglog")) {
+        fit_clm <- ordinal::clm(Sat ~ Infl + Type + Cont, weights = Freq,
+                                data = housing, link = lnk)
+        fit_lnk <- update(fit_ord, family = ordinal(link = lnk))
+        expect_equal(unname(fixef(fit_lnk)$cond[-1]), unname(fit_clm$beta),
+                     tolerance = 1e-3)
+        expect_equal(unname(family_params(fit_lnk)), unname(fit_clm$alpha),
+                     tolerance = 1e-3)
+        expect_equal(c(logLik(fit_lnk)), c(logLik(fit_clm)), tolerance = 1e-5)
+    }
+})
+
+test_that("ordinal loglog link matches MASS::polr", {
+    fit_polr_ll <- MASS::polr(Sat ~ Infl + Type + Cont, weights = Freq,
+                              data = housing, method = "loglog")
+    fit_ord_ll <- update(fit_ord, family = ordinal(link = "loglog"))
+    expect_equal(unname(fixef(fit_ord_ll)$cond[-1]),
+                 unname(coef(fit_polr_ll)),
+                 tolerance = 1e-3)
+    expect_equal(c(logLik(fit_ord_ll)), c(logLik(fit_polr_ll)),
+                 tolerance = 1e-5)
+})
+
+test_that("ordinal cauchit probabilities follow pcauchy", {
+    fit_ord_ca <- update(fit_ord, family = ordinal(link = "cauchit"))
+    pr <- predict(fit_ord_ca, type = "probs")
+    eta <- predict(fit_ord_ca, type = "link")
+    theta <- family_params(fit_ord_ca)
+    cum <- t(apply(pr, 1, cumsum))[, seq_along(theta)]
+    expect_equal(unname(cum), unname(pcauchy(outer(eta, theta, function(e, t) t - e))),
+                 tolerance = 1e-8)
+})
+
 test_that("ordinal random slope matches ordinal::clmm", {
     skip_if_not_installed("ordinal")
     set.seed(101)
@@ -214,6 +249,22 @@ test_that("ordinal numerical robustness at extreme parameters", {
         p0[names(p0) == "beta"] <- 8
         expect_true(is.finite(ff$fn(p0)))
         expect_false(anyNA(ff$gr(p0)))
+    }
+    ## cauchit/loglog: finite objective and gradient at eta = +/-30,
+    ## with every category of a four-level response observed there
+    dd2 <- data.frame(x = rep(c(-1, 1), each = 8),
+                      y = ordered(rep(rep(1:4, each = 2), 2), levels = 1:4))
+    for (lnk in c("cauchit", "loglog")) {
+        obj <- glmmTMB(y ~ x, data = dd2, family = ordinal(link = lnk),
+                       doFit = FALSE)
+        ff <- fitTMB(obj, doOptim = FALSE)
+        for (b in c(30, -30)) {
+            p0 <- ff$par
+            p0[names(p0) == "beta"] <- b
+            expect_true(is.finite(ff$fn(p0)))
+            expect_false(anyNA(ff$gr(p0)))
+            expect_true(all(is.finite(ff$gr(p0))))
+        }
     }
     ## threshold transform exact under dominating category weights
     f4 <- glmmTMB(y ~ x, data = dd, family = ordinal(),
@@ -312,8 +363,13 @@ test_that("ordinal simulate_new", {
 })
 
 test_that("ordinal links", {
-    for (link in list("cauchit", "identity", "log", make.link("cauchit"))) {
-        expect_error(ordinal(link = link), "logit, probit, cloglog")
+    for (link in c("logit", "probit", "cloglog", "loglog", "cauchit")) {
+        expect_identical(ordinal(link = link)$link, link)
+    }
+    expect_identical(ordinal(link = make.link("cauchit"))$link, "cauchit")
+    for (link in list("identity", "log", make.link("log"))) {
+        expect_error(ordinal(link = link),
+                     "logit, probit, cloglog, loglog, cauchit")
     }
 })
 
@@ -391,6 +447,15 @@ test_that("ordinal emmeans modes match ordinal::clm", {
                   list(~ temp, "mean.class"))
     for (cs in cases) cmp_clm(m_tmb, m_clm, cs[[1]], cs[[2]])
     cmp_clm(m_tmb_p, m_clm_p, ~ cut | temp, "cum.prob")
+    ## loglog is not a stats::make.link() name, cauchit is
+    for (lnk in c("loglog", "cauchit")) {
+        m_tmb_l <- glmmTMB(rating ~ temp + contact,
+                           family = ordinal(link = lnk), data = wine)
+        m_clm_l <- ordinal::clm(rating ~ temp + contact, data = wine,
+                                link = lnk)
+        cmp_clm(m_tmb_l, m_clm_l, ~ cut | temp, "cum.prob")
+        cmp_clm(m_tmb_l, m_clm_l, ~ temp, "mean.class")
+    }
     ## default mode is latent, on which type = "response" is a no-op
     s_def <- summary(emmeans::emmeans(m_tmb, ~ temp))
     s_lat <- summary(emmeans::emmeans(m_tmb, ~ temp, mode = "latent"))
@@ -858,4 +923,137 @@ test_that("ordinal emmeans forces asymptotic ddf", {
     expect_length(msgs, 1L)
     expect_match(msgs, "using ddf 'asymptotic'")
     expect_true(all(summary(em)$df == Inf))
+})
+
+## tied 'map' entries (GH #1363)
+
+## thresholds as a function of the full psi vector
+ord_thr <- function(psi) {
+    s <- exp(c(psi, 0)) / sum(exp(c(psi, 0)))
+    qlogis(cumsum(s))[seq_along(psi)]
+}
+
+## GH #1363 example 2: both psi elements tied to one parameter
+fit_tiepsi <- glmmTMB(Sat ~ Infl + Type + Cont, weights = Freq,
+                      data = housing, family = ordinal(),
+                      map = list(psi = factor(c(1, 1))))
+
+test_that("ordinal tied psi map: threshold standard errors", {
+    pars <- glmmTMB:::get_pars(fit_tiepsi)
+    a <- unname(pars[names(pars) == "psi"][1])
+    h <- 1e-5
+    d <- (ord_thr(c(a, a) + h) - ord_thr(c(a, a) - h)) / (2 * h)
+    cf <- fit_tiepsi$sdr$cov.fixed
+    vp <- cf[rownames(cf) == "psi", rownames(cf) == "psi"]
+    th <- summary(fit_tiepsi)$thresholds
+    expect_equal(unname(th[, "Std. Error"]), abs(d) * sqrt(vp),
+                 tolerance = 1e-4)
+    ci <- confint(fit_tiepsi, component = "all")
+    expect_true(all(is.finite(ci[names(family_params(fit_tiepsi)), ])))
+
+    ## a fixed element, a tied pair, and tied levels out of
+    ## first-appearance order (the free parameters are ordered by level)
+    skip_if_not_installed("ordinal")
+    data("wine", package = "ordinal")
+    fw <- glmmTMB(rating ~ temp, data = wine, family = ordinal(),
+                  map = list(psi = factor(c(2, NA, 2, 1))))
+    pmap <- fw$obj$env$map[["psi"]]
+    pars <- glmmTMB:::get_pars(fw)
+    psi_hat <- unname(pars[names(pars) == "psi"])
+    free <- unname(fw$fit$par[names(fw$fit$par) == "psi"])
+    expand <- function(p) {
+        x <- psi_hat
+        x[!is.na(pmap)] <- p[as.integer(pmap[!is.na(pmap)])]
+        x
+    }
+    g <- sapply(seq_along(free), function(i) {
+        e <- replace(numeric(length(free)), i, h)
+        (ord_thr(expand(free + e)) - ord_thr(expand(free - e))) / (2 * h)
+    })
+    cf <- fw$sdr$cov.fixed
+    pr <- rownames(cf) == "psi"
+    se <- sqrt(diag(g %*% cf[pr, pr] %*% t(g)))
+    th <- summary(fw)$thresholds
+    expect_true(all(is.finite(th[, "Std. Error"])))
+    expect_equal(unname(th[, "Std. Error"]), se, tolerance = 1e-4)
+})
+
+test_that("ordinal tied beta map: emmeans", {
+    skip_if_not_installed("emmeans")
+    ## GH #1363 example 1: Apartment and Atrium share one coefficient
+    ft <- glmmTMB(Sat ~ Infl + Type + Cont, weights = Freq,
+                  data = housing, family = ordinal(),
+                  map = list(beta = factor(c(NA, 1, 2, 3, 3, 4, 5))))
+    ## the same model with the two levels merged
+    merge_type <- function(x) {
+        x <- as.character(x)
+        x[x %in% c("Apartment", "Atrium")] <- "AptAtr"
+        x
+    }
+    h2 <- housing
+    h2$Type <- factor(merge_type(h2$Type),
+                      levels = c("Tower", "AptAtr", "Terrace"))
+    fm <- glmmTMB(Sat ~ Infl + Type + Cont, weights = Freq,
+                  data = h2, family = ordinal())
+    e1 <- summary(emmeans::emmeans(ft, ~ Type))
+    e2 <- summary(emmeans::emmeans(fm, ~ Type))
+    expect_false(anyNA(e1$SE))
+    i <- match(merge_type(e1$Type), as.character(e2$Type))
+    expect_equal(e1$emmean, e2$emmean[i], tolerance = 1e-3)
+    expect_equal(e1$SE, e2$SE[i], tolerance = 1e-3)
+    p1 <- summary(emmeans::emmeans(ft, ~ Type | Sat, mode = "prob"))
+    p2 <- summary(emmeans::emmeans(fm, ~ Type | Sat, mode = "prob"))
+    expect_false(anyNA(p1$SE))
+    i <- match(paste(merge_type(p1$Type), p1$Sat),
+               paste(p2$Type, p2$Sat))
+    expect_equal(p1$prob, p2$prob[i], tolerance = 1e-3)
+    expect_equal(p1$SE, p2$SE[i], tolerance = 1e-3)
+
+    ## GH #1363 example 2: tied psi elements
+    s <- summary(emmeans::emmeans(fit_tiepsi, ~ Type, mode = "cum.prob"))
+    expect_false(anyNA(s$SE))
+})
+
+test_that("ordinal tied psi map: vcov labels and profile", {
+    skip_if_not_installed("ordinal")
+    data("wine", package = "ordinal")
+    ## map level 1 is psi element 4, level 2 is elements 1 and 3
+    fw <- glmmTMB(rating ~ temp, data = wine, family = ordinal(),
+                  map = list(psi = factor(c(2, NA, 2, 1))))
+    cf <- fw$sdr$cov.fixed
+    pr <- which(rownames(cf) == "psi")
+    for (inc in c(TRUE, FALSE)) {
+        V <- vcov(fw, full = TRUE, include_nonest = inc)
+        expect_equal(V["psi4", "psi4"], cf[pr[1], pr[1]], tolerance = 1e-8)
+        expect_equal(V["psi1", "psi1"], cf[pr[2], pr[2]], tolerance = 1e-8)
+    }
+    rn <- rownames(vcov(fw, full = TRUE, include_nonest = FALSE))
+    expect_identical(unname(rn[grepl("^psi", rn)]), c("psi4", "psi1"))
+
+    ## with a random effect, so that the psi block comes after theta
+    ## among the fixed parameters: a threshold label profiles its own psi
+    ## element
+    fr <- glmmTMB(rating ~ temp + (1 | judge), data = wine,
+                  family = ordinal(),
+                  map = list(psi = factor(c(2, NA, 2, 1))))
+    pars <- glmmTMB:::get_pars(fr)
+    psi_hat <- unname(pars[names(pars) == "psi"])
+    ci1 <- confint(fr, parm = "1|2", method = "uniroot")
+    expect_identical(rownames(ci1), "psi1")
+    expect_equal(unname(ci1[, "Estimate"]), psi_hat[1], tolerance = 1e-8)
+    ci4 <- confint(fr, parm = "4|5", method = "uniroot")
+    expect_identical(rownames(ci4), "psi4")
+    expect_equal(unname(ci4[, "Estimate"]), psi_hat[4], tolerance = 1e-8)
+    ## a psi name selects the Wald row of the threshold it belongs to
+    ci_w <- confint(fr)
+    expect_equal(confint(fr, parm = "psi4"), ci_w["4|5", , drop = FALSE])
+    expect_equal(confint(fr, parm = "psi1"), ci_w["1|2", , drop = FALSE])
+
+    ## positions of the estimated parameters among the rows of
+    ## vcov(full = TRUE): the psi block in map level order (element 4 is
+    ## level 1, element 1 level 2), its fixed and tied elements skipped
+    fl <- glmmTMB:::getParnames(fr, full = TRUE)
+    ep <- glmmTMB:::est_positions(fr, fl)
+    psi0 <- sum(lengths(fl)[names(fl) != "psi"])
+    expect_identical(tail(ep, 2), psi0 + c(4L, 1L))
 })

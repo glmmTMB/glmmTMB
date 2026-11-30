@@ -426,7 +426,7 @@ df.residual.glmmTMB <- function(object, ...) {
 ##'
 ##' @param object a \dQuote{glmmTMB} fit
 ##' @param full return a full variance-covariance matrix?
-##' @param include_nonest include variables that are mapped \emph{or} dropped due to rank-deficiency? (these will be given variances and covariances of NA)
+##' @param include_nonest include variables that are mapped \emph{or} dropped due to rank-deficiency? (those fixed via \code{map} or dropped are given variances and covariances of NA; those tied to each other via \code{map} get identical, perfectly correlated rows and columns)
 ##' @param sandwich use the sandwich estimator for the variance-covariance matrix? (this only works for ML fits, but not for REML fits)
 ##' @param cluster grouping factor for the sandwich estimator, only used if \code{sandwich==TRUE}.
 ##' @param \dots ignored, for method compatibility
@@ -494,35 +494,29 @@ vcov.glmmTMB <- function(object, full = FALSE, include_nonest = TRUE,
       nl <- unlist(estNameList)
       fnl <- unlist(fullNameList)
       if (!include_nonest || identical(nl, fnl)) {
-          if (any(vapply(map, function(x) any(duplicated(x)), FUN.VALUE = logical(1)))) {
-              ## duplicate rows appropriately: *blockwise* is sufficient (can't
-              ## map elements of different vectors)
-              ind <- 0
-              for (i in seq_along(cNames)) {
-                  if (!is.null(cur_map <- parnms[[i]]) &&
-                      any(duplicated(cur_map))) {
-                      ## figure out how many components we have
-                      est_pars <- length(unique(cur_map))
-                      tot_pars <- length(cur_map)
-                      ## FIXME: stopped here
-                  }
-              }
-          }
           ## work around naming for now ...
           try(colnames(covF) <- rownames(covF) <- unlist(estNameList),
               silent = TRUE)
           res <- covF
           ## end if (!include_nonest)
       } else {
-          res <- matrix(NA_real_, length(fnl), length(fnl),
-                        dimnames = list(fnl, fnl))
-          ## place the estimated block by position, not by name: a name
-          ## can repeat across blocks (a fixed-effect column named like
-          ## an internal parameter such as "psi2", or the theta names of
-          ## a dispersion-model random effect), and `res[nl, nl]` would
-          ## then fill the first row carrying that name
-          ep <- est_positions(fullNameList, estNameList)
-          res[ep, ep] <- covF
+          ## one row per parameter: lift the estimated block as A V A'
+          ## (est_lift()), built by position, not by name: a name can
+          ## repeat across blocks (a fixed-effect column named like an
+          ## internal parameter such as "psi2", or the theta names of a
+          ## dispersion-model random effect). Parameters tied via 'map'
+          ## get identical rows and columns, as in vcov(full = FALSE);
+          ## those fixed via 'map' or dropped for rank deficiency get NA
+          A <- est_lift(object, fullNameList)
+          if (ncol(A) != nrow(covF)) {
+              stop("internal error: ", nrow(covF), " estimated parameters",
+                   " but ", ncol(A), " in the map")
+          }
+          res <- A %*% as.matrix(covF) %*% t(A)
+          nonest <- rowSums(A) == 0
+          res[nonest, ] <- NA_real_
+          res[, nonest] <- NA_real_
+          dimnames(res) <- list(fnl, fnl)
       }
       ## end if (full)
   } else {
@@ -544,57 +538,27 @@ vcov.glmmTMB <- function(object, full = FALSE, include_nonest = TRUE,
           if (nrow(m) == 0L) xnms <- character(0)
           fnm <- fullNameList[[cnm]]
           if (!include_nonest ||
-              nrow(m) == length(fnm)) {
+              (nrow(m) == length(fnm) && is.null(map[[nm]]))) {
               dimnames(m) <- list(xnms,xnms)
+          } else if (nrow(m) == 0L) {
+              ## nothing estimated (every coefficient fixed via 'map', or
+              ## the placeholder of an empty dispersion model)
+              m <- matrix(NA_real_, length(fnm), length(fnm),
+                          dimnames = list(fnm, fnm))
           } else {
-
-              ## what are all the possibilities here?
-              ## * non-estimable parameters because of rank deficiency -- values should be NA
-              ## * mapped-fixed parameters (NA)
-              ## * mapped-equal parameters (square equal-valued blocks as explained below)
-
-              ## fixed params *or* rank-def columns dropped
-              any_mapped <- !is.null(cur_map <- map[[parnms[[i]]]])
-              ## some parameters mapped *to each other* (not fixed)
-              if (any_mapped && length(unique(cur_map)) < length(cur_map)) {
-                  ## filter out NAs from cur_map as we want to only subset the vcov to estimated parameters...
-                  cur_map <- na.omit(cur_map)
-                  ## replicate cov rows/cols appropriately
-                  m <- m[as.numeric(cur_map), as.numeric(cur_map)]
-                  map_split <- split(seq_along(cur_map), cur_map)
-                  for (cc in map_split) {
-                      if (length(cc)==1) next
-                      ## fix covariances in cov matrix
-                      ## all values equal to variance for mapped pairs ...
-                      ##  (variances of fixed parameters are all equal; correlations are == 1,
-                      ##   so covariances are also equal ... if users want something else they
-                      ##   can specify include_nonest = FALSE ...)
-                      ## combn() generates a 2-by-n matrix of pairs
-                      ccc <- combn(cc, 2)
-                      for (j in 1:ncol(ccc)) {
-                          m[ccc[1,j], ccc[2,j]] <- m[ccc[2,j], ccc[1,j]] <-
-                              m[ccc[1,j], ccc[1,j]]
-                      } ## loop over combinations
-                  } ## loop over mapped groups
-              } ## any mapped
-
-              has_dropped <- function(m) !is.null(attr(getME(object, m), "col.dropped"))
-              
-              if (any_mapped && has_dropped("X") || has_dropped("Xdisp") || has_dropped("Xzi")) {
-                  warning("the combination of mapping and columns dropped because of rank-deficiency may ",
-                          "give strange vcov() results; check your answers and contact the developers with ",
-                          "a reproducible answer if necessary")
-              }
-
-              mm <- matrix(NA_real_, length(fnm), length(fnm),
-                           dimnames=list(fnm, fnm))
-
-              estNameList <- getParnames(object, full, include_mapped = FALSE,
-                                         include_dropped = FALSE, include_mapequal = TRUE)
-
-              nms <- estNameList[[cnm]]
-              if (length(m)>0) mm[nms, nms] <- m
-              m <- mm
+              ## one row per coefficient: lift the block of estimated
+              ## parameters as A V A' (.beta_spaces()). TMB orders the
+              ## estimated parameters by factor level of the 'map', which
+              ## need not be the order of the coefficients; A also gives
+              ## coefficients tied via 'map' identical rows and columns.
+              ## Coefficients fixed via 'map' or dropped for rank
+              ## deficiency get NA
+              sp <- .beta_spaces(object, cnm)
+              m <- .lift_vcov_nominal(m, sp)
+              fixed <- which(sp$keep)[sp$pinned]
+              m[fixed, ] <- NA_real_
+              m[, fixed] <- NA_real_
+              dimnames(m) <- list(fnm, fnm)
           }
           covList[[i]] <- m
       }
@@ -710,6 +674,19 @@ printDispersion <- function(ff,s) {
     NULL
 }
 
+## 0/1 matrix A (n x number of estimated parameters) for a parameter
+## vector of length n under the 'map' factor 'map' (NULL: no map), with
+## x = A x_est + (fixed values). TMB orders the estimated parameters by
+## factor level of the map, so tied elements share a column and fixed
+## (NA) elements get a zero row; with no map A is the identity
+.map_A <- function(map, n = length(map)) {
+    idx <- if (is.null(map)) seq_len(n) else as.integer(map)
+    lev <- sort(unique(idx[!is.na(idx)]))
+    A <- matrix(0, nrow = n, ncol = length(lev))
+    A[cbind(which(!is.na(idx)), match(idx[!is.na(idx)], lev))] <- 1
+    A
+}
+
 ## ---- coefficient spaces --------------------------------------------------
 ## A fixed-effect component's coefficients live in three nested spaces:
 ## nominal (one per model-matrix column: fixef(), vcov(include_nonest =
@@ -734,18 +711,29 @@ printDispersion <- function(ff,s) {
     ## (fixef() ignores col.dropped for sparse X; mirror that)
     if (!is.null(dropped) && !inherits(X, "sparseMatrix")) keep[dropped] <- FALSE
     p_X <- sum(keep)
-    bmap <- object$obj$env$map[[map_nm]]
-    ## TMB orders the estimated parameters by factor level of the map
-    idx <- if (is.null(bmap)) seq_len(p_X) else as.integer(bmap)
-    lev <- sort(unique(idx[!is.na(idx)]))
-    A <- matrix(0, nrow = p_X, ncol = length(lev))
-    A[cbind(which(!is.na(idx)), match(idx[!is.na(idx)], lev))] <- 1
+    A <- .map_A(object$obj$env$map[[map_nm]], p_X)
     list(p_nom = p_nom, p_X = p_X, p_est = ncol(A),
          names_nom = names(bhat), names_X = names(bhat)[keep],
          keep = keep, A = A, pinned = rowSums(A) == 0,
          ## anything to do beyond the rank-deficiency bookkeeping? (a map
          ## that only permutes the parameters still reorders them)
          mapped = ncol(A) < p_X || any(diag(A) != 1))
+}
+
+## names of the estimated parameters, in the order TMB uses for them
+## (bread(), estfun()): getParnames() with include_mapped = FALSE and
+## include_dropped = FALSE, which lists a mapped block by map level and
+## names parameters tied via 'map' after the first element they map; with
+## full = FALSE only the conditional fixed effects. A fixed-effect block
+## with nothing estimated has no names (getParnames() gives the
+## placeholder "disp~" for a dispformula without fixed effects)
+.est_parnames <- function(object, full = TRUE) {
+    nl <- getParnames(object, full = TRUE, include_mapped = FALSE,
+                      include_dropped = FALSE)
+    for (cmp in c("cond", "zi", "disp")) {
+        if (.beta_spaces(object, cmp)$p_est == 0L) nl[[cmp]] <- character(0)
+    }
+    if (full) unlist(nl, use.names = FALSE) else nl[["cond"]]
 }
 
 ## A %*% V_est %*% t(A): lift an estimated-space covariance matrix to the
@@ -777,13 +765,17 @@ printDispersion <- function(ff,s) {
 ## (nominal) matrix the NA rows/columns of map-fixed coefficients are
 ## replaced by zeros (known constants, zero sampling variance) so they do
 ## not propagate through linear-hypothesis algebra. No-op when no
-## coefficients are mapped
-pad_mapped_vcov <- function(object, V, component = "cond") {
+## coefficients are mapped. 'reduced' says which of the two V is; by
+## default it is guessed from the size, which cannot tell them apart for
+## a 'map' that only permutes the coefficients, so a caller with a nominal
+## matrix passes reduced = FALSE
+pad_mapped_vcov <- function(object, V, component = "cond", reduced = NULL) {
     map_nm <- switch(component, cond = "beta", zi = "betazi", disp = "betadisp")
     if (is.null(dim(V)) || is.null(object$obj$env$map[[map_nm]])) return(V)
     sp <- .beta_spaces(object, component)
     if (!sp$mapped) return(V)
-    if (nrow(V) == sp$p_est) return(.lift_vcov_X(V, sp))
+    if (is.null(reduced)) reduced <- nrow(V) == sp$p_est
+    if (reduced) return(.lift_vcov_X(V, sp))
     if (nrow(V) == sp$p_nom) {
         fixed <- which(sp$keep)[sp$pinned]
         V[fixed, ] <- 0
@@ -860,22 +852,21 @@ ordinal_thresholds <- function(object) {
     cbind("Estimate" = fp, "Std. Error" = se)
 }
 
-## ordinal family: covariance matrix of the internal psi parameters,
-## taken from the psi block of vcov(., full = TRUE) by position
-## (psi_block_pos()).
-## psi elements fixed via a user 'map' are known constants, so their NA
-## rows/columns are set to zero before the delta method (as
-## pad_mapped_vcov() does for fixed coefficients); with every element
-## fixed the thresholds get standard error 0
+## ordinal family: covariance matrix of the internal psi parameters.
+## The covariance of the estimated psi parameters (the psi block of
+## vcov(., full = TRUE, include_nonest = FALSE), taken by position with
+## psi_block_pos()) is lifted to all K-1 elements as A V A' (.map_A()):
+## elements tied via a user 'map' get identical rows and columns, and
+## fixed elements, which are known constants, get zero rows and columns;
+## with every element fixed the thresholds get standard error 0
 ordinal_psi_vcov <- function(object) {
-    vi <- psi_block_pos(object)
-    V <- as.matrix(vcov(object, full = TRUE))[vi, vi, drop = FALSE]
-    pmap <- object$obj$env$map[["psi"]]
-    if (!is.null(pmap)) {
-        fixed <- which(is.na(pmap))
-        V[fixed, ] <- 0
-        V[, fixed] <- 0
-    }
+    vi <- psi_block_pos(object, include_nonest = FALSE)
+    V <- as.matrix(vcov(object, full = TRUE,
+                        include_nonest = FALSE))[vi, vi, drop = FALSE]
+    k <- length(object$modelInfo$ord_levels) - 1L
+    A <- .map_A(object$obj$env$map[["psi"]], k)
+    V <- A %*% V %*% t(A)
+    dimnames(V) <- list(paste0("psi", seq_len(k)), paste0("psi", seq_len(k)))
     V
 }
 
@@ -894,6 +885,10 @@ printFamily <- function(object) {
         cat("\nThreshold coefficients:",
             paste(names(val), formatC(val, digits = 3), sep = " = ",
                   collapse = ", "), "\n")
+    } else if (object$modelInfo$family$family == "ordbeta") {
+        cat("\nOrdered beta cutoffs:\n",
+            paste(names(val), formatC(val, digits = 3), sep = " = ",
+                  collapse = "\n"), "\n", sep = "")
     } else if (length(val) > 0) {
         cat(sprintf("\n%s estimate: %s",
                     names(val)[1],
@@ -968,9 +963,11 @@ model.frame.glmmTMB <- function(formula, ...) {
 ##' @importFrom stats fitted model.response residuals
 ##' @details
 ##' \itemize{
-##' \item Residuals are computed based on predictions of type "response",
-##' i.e. equal to the conditional mean for non-zero-inflated models and to \code{mu*(1-p)}
-##' for zero-inflated models
+##' \item Residuals are based on predictions of type \code{"response"},
+##' which equal the conditional mean \code{mu} without zero inflation and
+##' \code{mu * (1 - p)} with zero inflation, where \code{p} is the probability
+##' of an extra zero. For \code{ordbeta}, \code{mu} is the mean of the full
+##' ordered-beta distribution, including zeros and ones.
 ##' \item Computing deviance residuals depends on the implementation of the \code{dev.resids}
 ##' function from the object's \code{family} component; at present this returns \code{NA} for most
 ##' "exotic" families (i.e. deviance residuals are currently only
@@ -1020,8 +1017,28 @@ residuals.glmmTMB <- function(object, type=c("response", "pearson", "working", "
            response=r,
            working = {
                mu.eta <- fam$mu.eta
-               p <- predict(object, type = "link", fast = TRUE)
-               r/mu.eta(p)
+                if (fam$family == "ordbeta") {
+                    ## Working residual = (y-M) divided by the slope of M.
+                    ## Differentiate M = p1 + pc * interior at fixed cutoffs.
+                    ## pc' = p0*(1-p0) - p1*(1-p1). Collect both gate slopes, then add pc*interior'.
+                    p <- predict(object, type = "link", re.form = re.form,
+                                 fast = !pop_pred)
+                    cutpoints <- getParList(object)$psi
+                    interior <- fam$linkinv(p)
+                    p0 <- plogis(cutpoints[1] - p)
+                    p1 <- plogis(p - cutpoints[2])
+                    pc <- plogis(p - cutpoints[1]) - p1
+                    derivative <- p1 * (1 - p1) * (1 - interior) +
+                        p0 * (1 - p0) * interior + pc * mu.eta(p)
+                    if (!noZI(object)) {
+                        derivative <- derivative * (1 - predict(
+                            object, type = "zprob", re.form = re.form))
+                    }
+                    r/derivative
+                } else {
+                    p <- predict(object, type = "link", fast = TRUE)
+                    r/mu.eta(p)
+                }
            },
            "dunn-smyth" = {
                if (fam$family == "ordinal") {
@@ -1077,8 +1094,9 @@ residuals.glmmTMB <- function(object, type=c("response", "pearson", "working", "
                     } else mu
              ## wts holds the number of trials for binomial-type responses
              vv <- full_variance(fam, vmu, phi = theta,
-                                 shape = family_params(object),
-                                 size = wts)
+                                 shape = family_params(object), size = wts,
+                                 cutpoints = getParList(object)$psi,
+                                 eta = predict(object, type = "link", re.form = re.form))
              ## variance functions taking only mu are scaled by the dispersion
              ##  (except Bell's, which is complete)
              scaled_var <- identical(names(formals(fam$variance)), "mu") &&
@@ -1088,6 +1106,15 @@ residuals.glmmTMB <- function(object, type=c("response", "pearson", "working", "
                ##   Var[Y] = Var[X] * E[B^2] + E[X]^2 * Var[B]
                ##          = Var[X] * E[B] + E[X]^2 * Var[B]
                ##          = Var[X] * (1 - zprob) + E[X]^2 * zprob * (1 - zprob)
+                if (fam$family == "ordbeta") {
+                  ## Use M = p1 + pc*mu for observations from the non-extra-zero group.
+                  ## The Bernoulli mixture below weights its variance by 1-zprob and adds between-group variance.
+                  eta <- predict(object, type = "link", re.form = re.form)
+                  cutpoints <- getParList(object)$psi
+                  p1 <- plogis(eta - cutpoints[2])
+                  pc <- plogis(eta - cutpoints[1]) - p1
+                  mu <- p1 + pc * mu
+                }
                vv <- vv * (1 - zprob) + mu^2 * zprob * (1 - zprob)
              } ## noZI
              if (scaled_var && trivialDisp(object)) {
@@ -1310,6 +1337,18 @@ confint.glmmTMB <- function (object, parm = NULL, level = 0.95,
         }
     }
 
+    ## uniroot and profile intervals: put the positions of the estimated
+    ## parameters (getParms(), in the order TMB estimates them) in
+    ## coefficient order, as for the Wald rows; a numeric 'parm' and
+    ## several names keep the order given
+    coef_order <- function(p) {
+        if (!is.null(parm0) && !(is.character(parm0) && length(parm0) == 1L)) {
+            return(p)
+        }
+        ep <- est_positions(object, getParnames(object, full = TRUE))
+        p[order(ep[p])]
+    }
+
     wald_comp <- function(component) {
         vv <- vcov(object, include_nonest = include_nonest)[[component]]
         cf <- fixef(object)[[component]]
@@ -1442,6 +1481,20 @@ confint.glmmTMB <- function (object, parm = NULL, level = 0.95,
             ci[mapped, 1:2] <- NA_real_
         }
         
+        ## the fixed-effect rows follow vcov(include_nonest = FALSE), in
+        ## the order TMB estimates the parameters (by the levels of a
+        ## 'map'): 'perm' puts each component's rows in coefficient order.
+        ## getParms() positions (from a character 'parm') index the rows
+        ## before this reordering, a numeric 'parm' the rows after it
+        perm <- seq_len(nrow(ci))
+        for (cmp in c("cond", "zi", "disp")) {
+            k <- match(rownames(ci),
+                       paste(cmp, names(fixef(object)[[cmp]]), sep = "."))
+            i <- which(!is.na(k))
+            perm[i] <- i[order(k[i])]
+        }
+        new_row <- order(perm)
+
         ## now get selected parameters
         if (!is.null(parm)) {
             if (!is.null(ord_sel)) {
@@ -1466,7 +1519,9 @@ confint.glmmTMB <- function (object, parm = NULL, level = 0.95,
                     stop("parameters not in the selected component(s): ",
                          paste(parm0[bad], collapse = ", "))
                 }
-                parm <- unlist(rows)
+                ## each element (a keyword may select several rows) in
+                ## coefficient order
+                parm <- unlist(lapply(rows, function(r) sort(new_row[r])))
             } else if (is.character(parm0) &&
                        any(lengths(object$modelInfo$reStruc) > 0) &&
                        any(parm %in% psi_block_pos(object, include_nonest))) {
@@ -1476,9 +1531,15 @@ confint.glmmTMB <- function (object, parm = NULL, level = 0.95,
                 stop("selecting the family parameter by name in Wald",
                      " intervals is not supported for this family in models",
                      " with random effects")
+            } else if (is.character(parm0)) {
+                parm <- new_row[parm]
+                ## a keyword ("beta_", ...) selects its rows in coefficient
+                ## order; several names keep the order given
+                if (length(parm0) == 1L) parm <- sort(parm)
             }
-            ci <- ci[parm, , drop=FALSE]
+            ci <- ci[perm, , drop = FALSE][parm, , drop = FALSE]
         } else {
+            ci <- ci[perm, , drop = FALSE]
             ## drop residual std dev/trivial dispersion parameter
             if (!full) {
                 ci <- ci[rownames(ci) != "sigma",, drop=FALSE]
@@ -1487,7 +1548,7 @@ confint.glmmTMB <- function (object, parm = NULL, level = 0.95,
 
         ## end Wald method
     } else if (method=="uniroot") {
-        parm <- getParms(parm0, object, full, include_nonest = FALSE)
+        parm <- coef_order(getParms(parm0, object, full, include_nonest = FALSE))
         if (isREML(object)) stop("can't compute profiles for REML models at the moment (sorry)")
         ## FIXME: allow greater flexibility in specifying different
         ##  ranges, etc. for different parameters
@@ -1534,7 +1595,7 @@ confint.glmmTMB <- function (object, parm = NULL, level = 0.95,
         }
     }
     else {  ## profile CIs
-        parm <- getParms(parm0, object, full, include_nonest = FALSE)
+        parm <- coef_order(getParms(parm0, object, full, include_nonest = FALSE))
         pp <- profile(object, parm=parm, level_max=level,
                       parallel=parallel,ncpus=ncpus, cl=cl,
                       ...)
@@ -2233,7 +2294,16 @@ getGroups.glmmTMB <- function(object, form = formula(object), level, data, sep =
 #'   By default, \code{FALSE} such that the names are sanitized to user friendly names.
 #' @param ... ignored additional arguments (only for methods compatibility).
 #' 
-#' @return The bread matrix, which is just the variance-covariance matrix.
+#' @return The bread matrix, which is just the variance-covariance matrix
+#'   of the estimated parameters, in the order that
+#'   \code{\link[sandwich]{estfun}} uses: \code{vcov(x, include_nonest =
+#'   FALSE)$cond} with \code{full = FALSE}, \code{vcov(x, full = TRUE,
+#'   include_nonest = FALSE)} with \code{full = TRUE}. TMB orders the
+#'   estimated parameters by the levels of a \code{map} factor; each row is
+#'   named after the first coefficient (with \code{full = TRUE}, the first
+#'   parameter) that its estimated parameter belongs to. Coefficients or
+#'   parameters tied via \code{map} share one row; those fixed via
+#'   \code{map}, and coefficients dropped for rank deficiency, have no row.
 #' 
 #' @importFrom sandwich bread
 #' @export bread
@@ -2250,13 +2320,21 @@ bread.glmmTMB <- function(x, full = FALSE, rawnames = FALSE, ...) {
     stopifnot(is.logical(full) && length(full) == 1L)
     stopifnot(is.logical(rawnames) && length(rawnames) == 1L)
     
-    res <- vcov(x, full = full)
+    ## the estimated parameters, in the order TMB uses for them, as
+    ## estfun() does (the default vcov() follows the coefficients and has
+    ## rows for coefficients fixed via 'map' or dropped); its rows are
+    ## named as in .est_parnames()
+    res <- vcov(x, full = full, include_nonest = FALSE)
     if (full) {
-        parnames <- if (rawnames) names(x$fit$par) else unname(rownames(res))
+        parnames <- if (rawnames) names(x$fit$par) else .est_parnames(x)
         rownames(res) <- colnames(res) <- parnames
         res
     } else {
         res_cond <- res$cond
+        if (is.null(res_cond)) {
+            res_cond <- matrix(numeric(0), 0, 0,
+                               dimnames = list(character(0), character(0)))
+        }
         if (rawnames) rownames(res_cond) <- colnames(res_cond) <- rep("beta", nrow(res_cond))
         res_cond
     }
@@ -2278,6 +2356,10 @@ bread.glmmTMB <- function(x, full = FALSE, rawnames = FALSE, ...) {
 #' @return A matrix where each row corresponds to a cluster and each column
 #'   corresponds to a parameter in the model. The values are the empirical estimating functions
 #'  (score vectors) for each parameter in each cluster.
+#'   The columns are named and ordered as the rows of
+#'   \code{\link{bread.glmmTMB}} with the same \code{full}: the estimated
+#'   conditional fixed-effect parameters with \code{full = FALSE}, all
+#'   estimated parameters with \code{full = TRUE}.
 #' 
 #' @note If crossed random effects are used in the model, this function will not correctly 
 #'   calculate the score vectors in general, and warnings will be issued. In general,
@@ -2375,18 +2457,16 @@ estfun.glmmTMB <- function(x, full = FALSE, cluster = getGroups(x), rawnames = F
 
     # Assign names: clusters for the rows, parameters for the columns.
     rownames(cluster_score_vectors) <- levels(cluster)
-    par_names <- if (rawnames) {
-        names(x$fit$par)
-    } else {
-        unlist(getParnames(object = x, full = TRUE), use.names = FALSE)
-    }
-    colnames(cluster_score_vectors) <- par_names
+    colnames(cluster_score_vectors) <- names(x$fit$par)
     
     # If we don't want the full score vectors,
-    # only keep the fixed effects part.
+    # only keep the fixed effects part, named as in bread().
     if (!full) {
         beta_inds <- which(names(x$fit$par) == "beta")
         cluster_score_vectors <- cluster_score_vectors[, beta_inds, drop = FALSE]
+        if (!rawnames) colnames(cluster_score_vectors) <- .est_parnames(x, full = FALSE)
+    } else if (!rawnames) {
+        colnames(cluster_score_vectors) <- .est_parnames(x)
     }
     cluster_score_vectors
 }
