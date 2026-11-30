@@ -151,6 +151,12 @@ recover_data.glmmTMB <- function (object, component = c("cond", "zi", "disp", "r
 }
 
 
+## emmeans looks up a link given by name in stats::make.link(); pass a
+## link it does not know there as a link object
+emm_tran <- function(fam) {
+    if (identical(fam$link, "loglog")) make_link("loglog") else fam$link
+}
+
 ##' @exportS3Method NULL
 emm_basis.glmmTMB <- function (object, trms, xlev, grid, component = c("cond", "zi",
                                                                        "disp", "response", "cmean"), vcov.,
@@ -373,7 +379,7 @@ emm_basis.glmmTMB <- function (object, trms, xlev, grid, component = c("cond", "
             J1 <- matrix(1, nrow = nrow(X), ncol = 1)
             X <- cbind(kronecker(-j, X), kronecker(diag(1, k), J1))
             misc <- list(ylevs = list(cut = names(theta)),
-                         tran = family(object)$link,
+                         tran = emm_tran(family(object)),
                          inv.lbl = "cum.prob", offset.mult = -1)
             if (mode != "linear.predictor") {
                 misc$mode <- mode
@@ -409,6 +415,7 @@ emm_basis.glmmTMB <- function (object, trms, xlev, grid, component = c("cond", "
         fam <- switch(component, cond = family(object), zi = list(link = "logit"), 
                       disp = list(link = disp_link))
         misc <- emmeans::.std.link.labels(fam, misc)
+        if (!is.null(misc$tran)) misc$tran <- emm_tran(fam)
         if (missing(vcov.)) {
             V <- as.matrix(vcov(object, include_nonest = FALSE)[[component]])
             ## coefficients fixed via 'map' are known constants: pad the

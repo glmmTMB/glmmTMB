@@ -272,7 +272,7 @@ mkTMBStruc <- function(formula, ziformula, dispformula,
           ## fallback: add link information to family
           ## FIXME: is this ever used?
           if (is.null(family$linkfun)) {
-              family <- c(family,make.link(family$link))
+              family <- c(family,make_link(family$link))
           }
       }
   }
