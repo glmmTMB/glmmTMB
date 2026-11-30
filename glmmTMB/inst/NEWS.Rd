@@ -5,6 +5,21 @@
 \encoding{UTF-8}
 
 \section{CHANGES IN VERSION 1.1.15.9000}{
+  \subsection{NEW FEATURES}{
+    \itemize{
+      \item \code{ordinal()} now accepts the \code{"loglog"} and
+      \code{"cauchit"} links, in addition to \code{"logit"},
+      \code{"probit"} and \code{"cloglog"}; \code{ordinal::clm} offers
+      all five. Fits agree with \code{ordinal::clm}, and for
+      \code{"loglog"} also with \code{MASS::polr(method = "loglog")}.
+      The probability modes of \code{emmeans()} work with both links
+      \item \code{beta_family()} now accepts \code{link = "loglog"},
+      where \eqn{\mu = \exp(-\exp(-\eta))}, also on the RTMB back end;
+      \code{emmeans(., type = "response")} back-transforms through it.
+      Base R's \code{binomial()} does not accept
+      \code{link = "loglog"} (GH #1331)
+    } % itemize
+  } % new features
   \subsection{USER-VISIBLE CHANGES}{
     \itemize{
       \item For \code{ordbeta}, simulation now matches the fitted endpoint
@@ -58,7 +73,8 @@
       \code{ordinal} family (the response residual is on the
       category-index scale, so the GLM working residual is not defined)
       \item \code{ordinal()} now gives an error for links other than
-      \code{"logit"}, \code{"probit"} and \code{"cloglog"}
+      \code{"logit"}, \code{"probit"}, \code{"cloglog"}, \code{"loglog"}
+      and \code{"cauchit"}
       \item an \code{ordinal} response with an empty category (integer
       codes) or an unused factor level now gives a warning that names it;
       a character or logical response now gives an error that names the
@@ -93,6 +109,10 @@
       and \code{na.action = na.exclude} were misaligned with the weights
       after the first omitted observation (with a recycling warning)
       (GH #1384)
+      \item \code{binomial(link = "cauchit")} and
+      \code{beta_family(link = "cauchit")} models stopped with
+      \dQuote{negative log-likelihood is NaN at starting parameter
+      values}; they now fit, on both the TMB and RTMB back ends
       \item \code{fixef_disp} priors with named or blank \code{coef} now match
       dispersion fixed-effect parameters (previously \code{compsyn} mapped
       \code{disp} to \code{"d"} rather than \code{"disp"}, causing named
