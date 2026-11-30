@@ -28,6 +28,21 @@ template<class Type>
 bool notFinite(Type x) {
   return (!R_FINITE(asDouble(x)));
 }
+
+// TMB's dbinom_robust() is an atomic with derivatives with respect to
+// logit_p only, so its derivatives with respect to k are zero. hatvalues()
+// needs them (it makes yobs a parameter), so when k is an AD variable use
+// the same formula through logspace_add(), which has derivatives in both
+// arguments. For constant k (ordinary fits) this is TMB's dbinom_robust().
+template<class Type>
+Type dbinom_robust(Type k, Type size, Type logit_p, int give_log = 0) {
+  if (!CppAD::Variable(k)) return ::dbinom_robust(k, size, logit_p, give_log);
+  Type log_p = -logspace_add(Type(0), Type(-logit_p));
+  Type log_1mp = -logspace_add(Type(0), logit_p);
+  Type ans = k * log_p + (size - k) * log_1mp +
+    lgamma(size + Type(1)) - lgamma(k + Type(1)) - lgamma(size - k + Type(1));
+  return ( give_log ? ans : exp(ans) );
+}
 }
 
 enum valid_family {
@@ -1030,7 +1045,7 @@ Type objective_function<Type>::operator() ()
         break;
       case binomial_family:
         s1 = logit_inverse_linkfun(eta(i), link); // logit(p)
-        tmp_loglik = dbinom_robust(yobs(i), size(i), s1, true);
+        tmp_loglik = glmmtmb::dbinom_robust(yobs(i), size(i), s1, true);
         SIMULATE{yobs(i) = rbinom(size(i), mu(i));}
         break;
       case Gamma_family:

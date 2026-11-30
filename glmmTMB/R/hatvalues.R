@@ -39,12 +39,35 @@
 hatvalues.glmmTMB <- function(model, diag=TRUE, type = c("conditional", "full"), ...) {
     check_dots(...)
     type <- match.arg(type)
-    if (type == "conditional") return(hatvalues_conditional(model, diag = diag))
-    if (!is.null(model$obj$env$rtmb_data_env)) {
+    if (type == "full" && !is.null(model$obj$env$rtmb_data_env)) {
         stop("type = \"full\" is not yet available for models fitted with ",
              "the RTMB back end (useRTMB(TRUE)); use type = \"conditional\"",
              call. = FALSE)
     }
+    h <- switch(type,
+                conditional = hatvalues_conditional(model, diag = diag),
+                full = hatvalues_full(model, diag = diag))
+    ## for binomial-type families yobs is a count out of 'size' but the
+    ## fitted value is a probability; scale to d(fitted)/d(observed proportion)
+    size <- binomial_size(model)
+    if (!is.null(size)) {
+        h <- if (diag) h * size else sweep(as.matrix(h), 2, size, "*")
+    }
+    h
+}
+
+## the binomial 'size' of each observation, or NULL for families whose
+## response is not a count out of 'size'
+binomial_size <- function(model) {
+    if (!family(model)$family %in% c("binomial", "betabinomial", "combinomial")) {
+        return(NULL)
+    }
+    env <- model$obj$env
+    if (is.null(env$rtmb_data_env)) env$data$size else env$rtmb_data_env$d$size
+}
+
+## full version: all top-level parameters are functions of the data
+hatvalues_full <- function(model, diag = TRUE) {
     has.random <- any(model$obj$env$lrandom())
     obj <- model$obj
     ## We mess with these... (cleanup on exit!)

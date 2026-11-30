@@ -13,7 +13,6 @@ fit_both <- function(...) {
 }
 
 test_that("conditional hat values match lme4 for an LMM, on both back ends", {
-    skip_if_not_installed("lme4")
     data("sleepstudy", package = "lme4")
     ff <- fit_both(Reaction ~ Days + (Days | Subject), data = sleepstudy,
                    REML = TRUE)
@@ -23,6 +22,34 @@ test_that("conditional hat values match lme4 for an LMM, on both back ends", {
                  tolerance = 1e-5)
     expect_equal(hatvalues(ff$rtmb, type = "conditional"), h_lme4,
                  tolerance = 1e-5)
+})
+
+## lme4:::hatvalues.merMod() with working instead of prior weights: for
+## GLMMs lme4 scales by the prior weights, inconsistently with L, RX and RZX
+## (which come from the final IRLS step), lme4/lme4#1034
+hat_lme4_working <- function(model) {
+    sqrtW <- Matrix::Diagonal(x = sqrt(weights(model, type = "working")))
+    v <- lme4::getME(model, c("L", "Lambdat", "Zt", "RX", "X", "RZX"))
+    CL <- with(v, Matrix::solve(L, Matrix::solve(L, Lambdat %*% Zt %*% sqrtW,
+                                                 system = "P"),
+                                system = "L"))
+    CR <- with(v, Matrix::solve(t(RX), t(X) %*% sqrtW - Matrix::crossprod(RZX, CL)))
+    Matrix::colSums(CR^2) + Matrix::colSums(CL^2)
+}
+
+test_that("conditional hat values match lme4 (working weights) for GLMMs", {
+    data("cbpp", package = "lme4")
+    cases <- list(
+        binomial = list(cbind(incidence, size - incidence) ~ period + (1 | herd),
+                        binomial, cbpp),
+        poisson = list(count ~ mined + (1 | site), poisson, Salamanders))
+    for (nm in names(cases)) {
+        cc <- cases[[nm]]
+        g <- lme4::glmer(cc[[1]], family = cc[[2]], data = cc[[3]])
+        m <- glmmTMB(cc[[1]], family = cc[[2]], data = cc[[3]])
+        expect_equal(hatvalues(m), unname(hat_lme4_working(g)),
+                     tolerance = 1e-4, info = nm)
+    }
 })
 
 test_that("conditional hat values agree between back ends for GLMMs", {
@@ -46,6 +73,25 @@ test_that("conditional hat values agree between back ends for GLMMs", {
     h0 <- hatvalues(glmmTMB(count ~ mined + (1 | site), family = poisson,
                             data = Salamanders), type = "conditional")
     expect_equal(h_map, h0, tolerance = 1e-6)
+})
+
+test_that("binomial hat values with size > 1 match glm, on both back ends", {
+    data("cbpp", package = "lme4")
+    cbpp$prop <- cbpp$incidence / cbpp$size
+    f <- cbind(incidence, size - incidence) ~ period
+    h_glm <- unname(hatvalues(glm(f, family = binomial, data = cbpp)))
+    ff <- fit_both(f, family = binomial, data = cbpp)
+    fp <- fit_both(prop ~ period, weights = cbpp$size, family = binomial,
+                   data = cbpp)
+    for (m in c(ff, fp)) {
+        expect_equal(hatvalues(m), h_glm, tolerance = 1e-8)
+    }
+    expect_equal(hatvalues(ff$tmb, type = "full"), h_glm, tolerance = 1e-6)
+    fre <- fit_both(update(f, . ~ . + (1 | herd)), family = binomial,
+                    data = cbpp)
+    h_re <- hatvalues(fre$tmb)
+    expect_true(all(h_re > 0 & h_re < 1))
+    expect_equal(hatvalues(fre$rtmb), h_re, tolerance = 1e-8)
 })
 
 test_that("the default type is \"conditional\"", {
