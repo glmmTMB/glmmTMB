@@ -1708,9 +1708,13 @@ anova.glmmTMB <- function (object, ..., model.names = NULL,
         vapply(mods[-1], CompareFixef, mod1=mods[[1]], ddf=ddf, FUN.VALUE=TRUE)
         if (var(nobs.vec) > 0)
             stop("models were not all fitted to the same size of dataset")
-        if (is.null(mNms <- model.names))
-            mNms <- vapply(as.list(mCall)[c(FALSE, TRUE, modp)],
-                           deparse1, "")
+        if (is.null(mNms <- model.names)) {
+            ## the arguments matched to 'object' and '...' (match.call()
+            ## puts them first, before 'model.names' and 'ddf')
+            margs <- as.list(mCall)[-1L]
+            margs <- margs[!names(margs) %in% c("model.names", "ddf")]
+            mNms <- vapply(margs[c(TRUE, modp)], deparse1, "")
+        }
         if (any(duplicated(mNms))) {
             warning("failed to find unique model names, assigning generic names")
             mNms <- paste0("MODEL", seq_along(mNms))

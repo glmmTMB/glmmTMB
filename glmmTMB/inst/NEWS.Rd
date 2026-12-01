@@ -109,6 +109,9 @@
   } % user-visible changes
   \subsection{BUG FIXES}{
     \itemize{
+      \item \code{anova()} with \code{ddf} specified no longer gives the
+      spurious warning "object length is not a multiple of subscript
+      length" when it names the models
       \item Priors on random-effect standard deviations (\code{ranef_sd})
       for homogeneous-variance structures other than \code{homdiag}
       (e.g. \code{ar1}, \code{homcs}, \code{homtoep}) were applied to
