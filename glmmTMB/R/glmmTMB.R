@@ -272,7 +272,7 @@ mkTMBStruc <- function(formula, ziformula, dispformula,
           ## fallback: add link information to family
           ## FIXME: is this ever used?
           if (is.null(family$linkfun)) {
-              family <- c(family,make.link(family$link))
+              family <- c(family,make_link(family$link))
           }
       }
   }
@@ -2107,12 +2107,18 @@ fitTMB <- function(TMBStruc, doOptim = TRUE) {
         psi <- which(names(obj$par) == "psi")
         if (TMBStruc$data.tmb$family_name == "skewnormal" &&
             length(psi) == 1L && TMBStruc$parameters$psi == 0) {
-            ## Zero shape is stationary even for skewed data. Start on both
-            ## sides, using the symmetric fit's location and scale (GH #1375).
-            symmetric <- res$par
-            for (shape_start in c(-1, 1)) {
-                par <- symmetric
-                par[psi] <- shape_start
+            ## Choose a direction away from the symmetric fit (GH #1375),
+            ## then optimize once rather than restarting in both directions.
+            starts <- c(-1, 1)
+            values <- vapply(starts, function(shape) {
+                par <- res$par
+                par[psi] <- shape
+                obj$fn(par)
+            }, numeric(1))
+            if (any(is.finite(values))) {
+                values[!is.finite(values)] <- Inf
+                par <- res$par
+                par[psi] <- starts[which.min(values)]
                 candidate <- try(fit_once(par), silent = TRUE)
                 if (!inherits(candidate, "try-error") &&
                     is.finite(candidate$objective) &&

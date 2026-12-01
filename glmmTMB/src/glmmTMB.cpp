@@ -75,7 +75,9 @@ enum valid_link {
   cloglog_link             = 4,
   identity_link            = 5,
   sqrt_link                = 6,
-  lambertW_link            = 7
+  lambertW_link            = 7,
+  cauchit_link             = 8,
+  loglog_link              = 9
 };
 
 enum valid_covStruct {
@@ -172,6 +174,12 @@ Type inverse_linkfun(Type eta, int link) {
     // for Bell distribution: mean = theta*exp(theta), theta 
     ans = exp(eta)*exp(exp(eta));
     break;
+  case cauchit_link:
+    ans = Type(0.5) + atan(eta) / Type(M_PI);
+    break;
+  case loglog_link:
+    ans = exp(-exp(-eta));
+    break;
 
     // TODO: Implement remaining links
   default:
@@ -205,6 +213,12 @@ Type linkfun(Type mu, int link) {
   case sqrt_link:
     ans = sqrt(mu);
     break;
+  case cauchit_link:
+    ans = tan(Type(M_PI) * (mu - Type(0.5)));
+    break;
+  case loglog_link:
+    ans = -log(-log(mu));
+    break;
     // TODO: Implement remaining links
   default:
     error("Link not implemented!");
@@ -226,6 +240,13 @@ Type logit_inverse_linkfun(Type eta, int link) {
     break;
   case cloglog_link:
     ans = glmmtmb::logit_invcloglog(eta);
+    break;
+  case cauchit_link:
+    ans = glmmtmb::logit_pcauchy(eta);
+    break;
+  case loglog_link:
+    // F(eta) = 1 - cloglog^{-1}(-eta), so logit F(eta) = -logit_invcloglog(-eta)
+    ans = -glmmtmb::logit_invcloglog(-eta);
     break;
   default:
     ans = logit( inverse_linkfun(eta, link) );

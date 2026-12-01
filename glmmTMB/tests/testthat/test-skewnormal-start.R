@@ -42,7 +42,7 @@ test_that("skewnormal initialization follows residual rather than response skew"
     expect_true(fit$sdr$pdHess)
 })
 
-test_that("skewnormal restarts respect supplied starts and fixed shape", {
+test_that("skewnormal initialization uses one restart and respects supplied starts", {
     dd <- data.frame(y = seq(-2, 2, length.out = 100))
     starts <- list()
     optimizer <- function(par, ...) {
@@ -51,8 +51,9 @@ test_that("skewnormal restarts respect supplied starts and fixed shape", {
     }
     ctrl <- glmmTMBControl(optimizer = optimizer)
     glmmTMB(y ~ 1, family = skewnormal, data = dd, control = ctrl)
-    expect_equal(vapply(starts, function(p) unname(p["psi"]), numeric(1)),
-                 c(0, -1, 1))
+    expect_length(starts, 2L)
+    expect_equal(unname(starts[[1]]["psi"]), 0)
+    expect_equal(abs(unname(starts[[2]]["psi"])), 1)
 
     starts <- list()
     glmmTMB(y ~ 1, family = skewnormal, data = dd, control = ctrl,
