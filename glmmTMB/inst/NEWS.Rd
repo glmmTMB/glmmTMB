@@ -7,6 +7,10 @@
 \section{CHANGES IN VERSION 1.1.15.9000}{
   \subsection{NEW FEATURES}{
     \itemize{
+      \item new covariance structure \code{cor} (unstructured correlation
+      matrix with all variances fixed at 1), e.g. for repeated binary
+      outcomes where only the correlations are identifiable
+      (GH #1356, Staffan Betner)
       \item \code{ordinal()} now accepts the \code{"loglog"} and
       \code{"cauchit"} links, in addition to \code{"logit"},
       \code{"probit"} and \code{"cloglog"}; \code{ordinal::clm} offers
@@ -109,6 +113,17 @@
       and \code{na.action = na.exclude} were misaligned with the weights
       after the first omitted observation (with a recycling warning)
       (GH #1384)
+      \item Priors on random-effect standard deviations (\code{ranef_sd})
+      for homogeneous-variance structures other than \code{homdiag}
+      (e.g. \code{ar1}, \code{homcs}, \code{homtoep}) were applied to
+      the wrong elements of \code{theta}
+      \item \code{ranef_sd} and \code{ranef_cor} priors with a blank or
+      missing \code{coef} now apply only to the standard-deviation (or
+      correlation) parameters of each random-effects term; previously
+      they applied to all elements of \code{theta}
+      \item Priors whose \code{coef} names a random-effects term other
+      than the first were shifted one element to the left in
+      \code{theta}
       \item \code{binomial(link = "cauchit")} and
       \code{beta_family(link = "cauchit")} models stopped with
       \dQuote{negative log-likelihood is NaN at starting parameter
