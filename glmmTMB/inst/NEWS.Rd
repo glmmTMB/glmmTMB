@@ -109,6 +109,12 @@
   } % user-visible changes
   \subsection{BUG FIXES}{
     \itemize{
+      \item \code{skewnormal} fits starting with a free shape parameter at
+      zero now compare negative and positive perturbations of the symmetric
+      fit and optimize once from the better starting value. This avoids
+      stopping at the stationary zero-shape solution for skewed data
+      (GH #1375), adding one optimizer run. Nonzero shape starts and fixed
+      shape parameters are unchanged.
       \item \code{anova()} with \code{ddf} specified no longer gives the
       spurious warning "object length is not a multiple of subscript
       length" when it names the models
