@@ -659,29 +659,45 @@ dtruncated_nbinom1 <- function(x, phi, mu, k=0, log=FALSE) {
 ## components edit the wrong block
 par_components <- c("beta","betazi","betadisp","theta","thetazi","thetadisp","psi")
 
-## positions of the estimated parameters (getParnames() with
-## include_mapped = FALSE, include_dropped = FALSE) within the full list
-## (getParnames() with the defaults), matched block by block and in
-## order, so a name that repeats in another block is never matched
-est_positions <- function(fullNameList, estNameList) {
-    offset <- 0L
-    pos <- integer(0)
-    for (nm in names(fullNameList)) {
-        fn <- fullNameList[[nm]]
-        en <- estNameList[[nm]]
-        j <- 0L
-        for (e in en) {
-            k <- match(e, fn[seq.int(j + 1L, length.out = length(fn) - j)])
-            if (is.na(k)) {
-                stop("internal error: estimated parameter '", e,
-                     "' not found in the full parameter list")
-            }
-            j <- j + k
-            pos <- c(pos, offset + j)
+## 0/1 matrix A lifting the estimated parameters (the rows of
+## vcov(full = TRUE, include_nonest = FALSE), in the order TMB estimates
+## them) to the rows of vcov(full = TRUE), whose blocks are those of
+## 'fullNameList' (getParnames(full = TRUE)): block-diagonal, with
+## .map_A() for each block (tied parameters share a column, fixed ones
+## have a zero row) and zero rows for fixed-effect columns dropped for
+## rank deficiency (.beta_spaces()). Built from the map, not from the
+## names, which can repeat within or across blocks
+est_lift <- function(object, fullNameList) {
+    map <- object$obj$env$map
+    blocks <- lapply(names(fullNameList), function(nm) {
+        n <- length(fullNameList[[nm]])
+        if (n == 0L) return(matrix(0, 0, 0))
+        if (nm %in% c("cond", "zi", "disp")) {
+            sp <- .beta_spaces(object, nm)
+            A <- matrix(0, n, sp$p_est)
+            A[which(sp$keep), ] <- sp$A
+            A
+        } else {
+            .map_A(map[[nm]], n)
         }
-        offset <- offset + length(fn)
+    })
+    nr <- vapply(blocks, nrow, integer(1))
+    nc <- vapply(blocks, ncol, integer(1))
+    r0 <- cumsum(c(0L, nr))
+    c0 <- cumsum(c(0L, nc))
+    A <- matrix(0, sum(nr), sum(nc))
+    for (i in seq_along(blocks)) {
+        if (nr[i] > 0L && nc[i] > 0L) {
+            A[r0[i] + seq_len(nr[i]), c0[i] + seq_len(nc[i])] <- blocks[[i]]
+        }
     }
-    pos
+    A
+}
+
+## positions of the estimated parameters among the rows of
+## vcov(full = TRUE): each at the first element it maps (est_lift())
+est_positions <- function(object, fullNameList) {
+    max.col(t(est_lift(object, fullNameList)), ties.method = "first")
 }
 
 ## positions of the psi block among the rows of
@@ -704,12 +720,13 @@ psi_block_pos <- function(object, include_nonest = TRUE) {
 ## ordinal: the threshold index of each psi row of
 ## vcov(full = TRUE, include_nonest = ): every threshold, or only those
 ## whose psi element a user 'map' leaves estimated and not tied to an
-## earlier element
+## earlier element, in map level order as getParnames() lists them
 ordinal_psi_present <- function(object, include_nonest = TRUE) {
     k <- length(object$modelInfo$ord_levels) - 1L
     pmap <- object$obj$env$map[["psi"]]
     if (include_nonest || is.null(pmap)) return(seq_len(k))
-    which(!(is.na(pmap) | duplicated(pmap)))
+    keep <- which(!(is.na(pmap) | duplicated(pmap)))
+    keep[order(as.integer(pmap[keep]))]
 }
 
 ## all parameters, including both mapped and rank-dropped
@@ -792,6 +809,17 @@ getParnames <- function(object, full, include_dropped = TRUE, include_mapped = T
                     nameList[[w]] <- nameList[[w]][-missmap]
                 }
             }  ## if NA/duplicated values
+             ## TMB orders the estimated parameters by map level; list
+             ## the names that way too, so that they label the right
+             ## rows when map levels are out of first-appearance order
+             ## (GH #1363)
+             w <- match(names(map)[m], par_components)
+             keep <- setdiff(seq_along(map[[m]]), missmap)
+             if (!include_mapequal && !is.na(w) && length(nameList) >= w &&
+                 length(nameList[[w]]) == length(keep)) {
+                 nameList[[w]] <-
+                     nameList[[w]][order(as.integer(map[[m]][keep]))]
+             }
          } ## for (m in seq_along(map))
      } ## if (length(map) > 0)
   }
@@ -1130,7 +1158,7 @@ set_class <- function(x, cls, prepend = TRUE) {
 
 ## convert from parameter name to component name or vice versa
 ## first name shoudl be em
-compsyn <- c(cond = "", zi = "zi", disp = "d")
+compsyn <- c(cond = "", zi = "zi", disp = "disp")
 match_names <- function(x, to_parvec = FALSE, prefix = "beta") {
     if (to_parvec) {
         ## "cond" -> "theta" etc.
@@ -1257,4 +1285,15 @@ whichNotRandom <- function(namevec, include_beta = FALSE) {
 #' retrieve current value of TMB autopar setting
 get_autopar <- function() {
     attr(TMB::openmp(DLL = "glmmTMB"), "autopar")
+}
+
+## number of leading log-SD elements in a random-effects term's theta vector:
+## one per term (heterogeneous variance), one in total (homogeneous variance),
+## or none ('cor', whose variances are fixed at 1). Not meaningful for 'rr'.
+covstruct_n_sd <- function(struc, blksize) {
+    switch(struc,
+           homdiag = , homcs = , homtoep = ,
+           ar1 = , ou = , exp = , gau = , mat = 1L,
+           cor = 0L,
+           as.integer(blksize))
 }
