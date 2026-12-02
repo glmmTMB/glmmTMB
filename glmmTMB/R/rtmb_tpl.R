@@ -24,6 +24,7 @@ logit_inverse_linkfun_rtmb <- function(eta, link) {
     probit = RTMB::pnorm(eta, log.p = TRUE) -
       RTMB::pnorm(eta, lower.tail = FALSE, log.p = TRUE),
     cloglog = RTMB::logspace_sub(exp(eta), 0),
+    loglog = -RTMB::logspace_sub(exp(-eta), 0),
     {
       mu <- switch(
         link_name,
@@ -32,6 +33,7 @@ logit_inverse_linkfun_rtmb <- function(eta, link) {
         sqrt = eta * eta,
         inverse = 1 / eta,
         lambertW = exp(eta) * exp(exp(eta)),
+        cauchit = 0.5 + atan(eta) / pi,
         stop("link not yet implemented for binomial: ", link_name)
       )
       log(mu) - log1p(-mu)
@@ -47,6 +49,7 @@ log_inverse_linkfun_rtmb <- function(eta, link) {
     link_name,
     log = eta,
     logit = -RTMB::logspace_add(0, -eta),
+    loglog = -exp(-eta),
     {
       mu <- switch(
         link_name,
@@ -56,6 +59,7 @@ log_inverse_linkfun_rtmb <- function(eta, link) {
         sqrt = eta * eta,
         inverse = 1 / eta,
         lambertW = exp(eta) * exp(exp(eta)),
+        cauchit = 0.5 + atan(eta) / pi,
         stop("link not yet implemented for log inverse-link: ", link_name)
       )
       log(mu)
@@ -100,6 +104,8 @@ linkfun_rtmb <- function(mu, link) {
     logit = log(mu) - log1p(-mu),
     probit = stats::qnorm(mu),
     cloglog = log(-log1p(-mu)),
+    loglog = -log(-log(mu)),
+    cauchit = tan(pi * (mu - 0.5)),
     inverse = 1 / mu,
     lambertW = stop("linkfun for lambertW not yet implemented"),
     stop("link not yet implemented for prediction aggregation: ", link_name)
@@ -296,6 +302,8 @@ rtmb_tpl <- function(parameters, data) {
     logit = 1 / (1 + exp(-eta)),
     probit = RTMB::pnorm(eta),
     cloglog = -expm1(-exp(eta)),
+    loglog = exp(-exp(-eta)),
+    cauchit = 0.5 + atan(eta) / pi,
     inverse = 1 / eta,
     lambertW = exp(eta) * exp(exp(eta)),
     stop("link not yet implemented: ", link_name)
@@ -515,6 +523,17 @@ rtmb_tpl <- function(parameters, data) {
       1 / phi_vector
     )
     mu_pred_all <- mu_pred_all / exp(log_nzprob_pred)
+  }
+
+  if (family_name == "ordbeta" && zi_predict_name == "corrected") {
+    # Factor the difference of the two logistic gates to compute the interior mass.
+    # Report the full mean so AD includes derivatives with respect to the cutoffs.
+    eta_vector <- eta[seq_along(eta)]
+    p1 <- RTMB::plogis(eta_vector - psi[2L])
+    pc <- RTMB::plogis(psi[2L] - eta_vector) *
+      RTMB::plogis(eta_vector - psi[1L]) *
+      (-expm1(psi[1L] - psi[2L]))
+    mu_pred_all <- p1 + pc * mu_pred_all
   }
 
   if (has_zi || zi_predict_name == "prob") {

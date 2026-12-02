@@ -181,3 +181,80 @@ test_that("prior on ranef for multiple components works (GH #1263)", {
   expect_equal(summary(m1)$priors, sprior)
 })
 
+
+test_that("blanket ranef_sd/ranef_cor priors select only SD/correlation elements", {
+    ss2 <- transform(sleepstudy, g2 = factor(rep(1:10, length.out = nrow(sleepstudy))))
+    ## theta: Subject (log-SD x 2, cor x 1), then g2 (log-SD x 1)
+    prior_els <- function(pr, form = Reaction ~ Days + (Days | Subject) + (1 | g2)) {
+        dd <- glmmTMB(form, data = ss2, priors = pr, doFit = FALSE)$data.tmb
+        cbind(start = dd$prior_elstart, end = dd$prior_elend)
+    }
+    ## C++ (0-based) element indices
+    expect_equal(prior_els(data.frame(prior = "gamma(1e8, 2)", class = "ranef_sd")),
+                 cbind(start = c(0, 3), end = c(1, 3)))
+    expect_equal(prior_els(data.frame(prior = "lkj(1)", class = "ranef_cor", coef = "")),
+                 cbind(start = 2, end = 2))
+    ## named priors on a later term start at that term's first element
+    expect_equal(prior_els(data.frame(prior = "normal(0, 5)", class = "ranef", coef = "g2")),
+                 cbind(start = 3, end = 3))
+    expect_equal(prior_els(data.frame(prior = "gamma(1e8, 2)", class = "ranef_sd", coef = "g2")),
+                 cbind(start = 3, end = 3))
+    ## without a suffix, a blanket prior still covers all of theta
+    expect_equal(prior_els(data.frame(prior = "normal(0, 5)", class = "ranef")),
+                 cbind(start = 0, end = 3))
+    ## a correlation prior with no correlation parameters anywhere is an error
+    expect_error(prior_els(data.frame(prior = "lkj(1)", class = "ranef_cor"),
+                           form = Reaction ~ Days + (1 | Subject)),
+                 "no random-effects terms.*correlation")
+})
+test_that("fixef_disp priors with named and blank coef (GH #1372)", {
+  data("sleepstudy", package = "lme4")
+  f0 <- glmmTMB(Reaction ~ Days + (1 | Subject), data = sleepstudy)
+  pri <- function(coef) {
+    data.frame(prior = "normal(0,0.01)", class = "fixef_disp", coef = coef)
+  }
+
+  f_named <- update(f0, priors = pri("(Intercept)"))
+  f_index <- update(f0, priors = pri("1"))
+  expect_equal(fixef(f_named)$disp, fixef(f_index)$disp, tolerance = 1e-6)
+  expect_equal(
+    f_named$obj$env$data[c("prior_whichpar", "prior_elstart", "prior_elend")],
+    list(prior_whichpar = 2L, prior_elstart = 0L, prior_elend = 0L)
+  )
+
+  f_disp <- glmmTMB(
+    Reaction ~ Days + (1 | Subject),
+    dispformula = ~Days,
+    data = sleepstudy
+  )
+  f_disp_blank <- update(f_disp, priors = pri(""))
+  f_disp_days <- update(f_disp, priors = pri("Days"))
+  expect_equal(fixef(f_disp_blank)$disp, fixef(f_disp_days)$disp, tolerance = 1e-6)
+  expect_lt(abs(fixef(f_disp_blank)$disp[["Days"]]), abs(fixef(f_disp)$disp[["Days"]]))
+  expect_equal(
+    f_disp_blank$obj$env$data[c("prior_whichpar", "prior_elstart", "prior_elend")],
+    list(prior_whichpar = 2L, prior_elstart = 1L, prior_elend = 1L)
+  )
+
+  ## blank coef on a component with no fixed effects should error, not drop silently
+  expect_error(
+    update(f0, priors = data.frame(prior = "normal(0,1)", class = "fixef_zi", coef = "")),
+    "no fixed-effect parameters"
+  )
+
+  ## sparseX conditional model matrix preserves fixed-effect names for priors
+  f_sparse <- glmmTMB(
+    Reaction ~ Days + (1 | Subject),
+    data = sleepstudy,
+    sparseX = c(cond = TRUE),
+    priors = data.frame(prior = "normal(0,0.01)", class = "fixef", coef = "Days")
+  )
+  f_dense <- glmmTMB(
+    Reaction ~ Days + (1 | Subject),
+    data = sleepstudy,
+    priors = data.frame(prior = "normal(0,0.01)", class = "fixef", coef = "Days")
+  )
+  expect_equal(fixef(f_sparse)$cond, fixef(f_dense)$cond, tolerance = 1e-5)
+})
+
+

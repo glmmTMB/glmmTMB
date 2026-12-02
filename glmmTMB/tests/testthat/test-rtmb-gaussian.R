@@ -861,7 +861,7 @@ test_that("gaussian: cloglog preserves small probabilities and derivatives", {
                rep(1, length(mu)), tolerance = 1e-12)
 
   obj <- RTMB::MakeADFun(
-    function(p) sum(log_inverse_linkfun_rtmb(p$eta, "cloglog")),
+    function(p) sum(glmmTMB:::log_inverse_linkfun_rtmb(p$eta, "cloglog")),
     list(eta = eta), silent = TRUE
   )
   expect_equal(obj$fn(), sum(log(mu)), tolerance = 1e-12)
@@ -1564,6 +1564,9 @@ test_that("RTMB covariance reports respect full_cor = FALSE", {
 
   cases <- list(
     us = list(n = 2, theta = c(0, 0, 0.2)),
+    cor = list(n = 3, theta = c(0.2, 0.1, -0.3)),
+    cs = list(n = 2, theta = c(0, 0, 0.2)),
+    homcs = list(n = 2, theta = c(0, 0.2)),
     toep = list(n = 3, theta = c(0, 0, 0, 0.2, 0.1)),
     homtoep = list(n = 3, theta = c(0, 0.2, 0.1)),
     propto = list(n = 2, theta = c(0, 0, 0.2, 0))

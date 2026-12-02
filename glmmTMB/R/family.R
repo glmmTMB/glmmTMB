@@ -21,9 +21,23 @@ in_glm_fit <- function() {
     identical(up_two[[1]], quote(glm.fit))
 }
 
+## stats::make.link() plus the links it does not provide
+## loglog: mu = exp(-exp(-eta)), the reflection of cloglog
+## (loglog(mu) = -cloglog(1 - mu))
+make_link <- function(link) {
+    if (!identical(link, "loglog")) return(make.link(link))
+    eps <- .Machine$double.eps
+    structure(list(linkfun = function(mu) -log(-log(mu)),
+                   linkinv = function(eta) pmax(pmin(exp(-exp(-eta)), 1 - eps), eps),
+                   mu.eta = function(eta) pmax(exp(-eta - exp(-eta)), eps),
+                   valideta = function(eta) TRUE,
+                   name = "loglog"),
+              class = "link-glm")
+}
+
 make_family <- function(x, link, needs_nonneg = FALSE, needs_int = FALSE) {
     if (is.character(link)) {
-        x <- c(x, list(link=link), make.link(link))
+        x <- c(x, list(link=link), make_link(link))
     } else {
         x <- c(x, list(link=link$name), link)
     }
@@ -112,7 +126,7 @@ get_nbinom_disp <- function(disp, pname1 = ".Theta", pname2 = "theta") {
 ##'
 ##'
 ##' @aliases family_glmmTMB
-##' @param link (character) link function for the conditional mean ("log", "logit", "probit", "inverse", "cloglog", "identity", or "sqrt")
+##' @param link (character) link function for the conditional mean ("log", "logit", "probit", "inverse", "cloglog", "loglog", "cauchit", "identity", or "sqrt"); "loglog" is the link \eqn{\mu=\exp(-\exp(-\eta))}{mu=exp(-exp(-eta))}; the base-R \code{binomial()} family does not accept \code{link = "loglog"}
 ##' @return returns a list with (at least) components
 ##' \item{family}{length-1 character vector giving the family name}
 ##' \item{link}{length-1 character vector specifying the link function}
@@ -125,6 +139,17 @@ get_nbinom_disp <- function(disp, pname1 = ".Theta", pname2 = "theta") {
 ##' (Student-t df, Tweedie power parameters, ordered beta cutpoints,
 ##' skew-normal skew parameters, etc.) use various link functions and
 ##' are accessible via \code{\link{family_params}}.
+##'
+##' For \code{ordbeta}, the variance helper requires the interior beta mean
+##' \code{mu}, precision \code{phi}, and two \code{cutpoints} on the
+##' linear-predictor scale. It returns the full observation variance, including
+##' masses at zero and one. The optional \code{eta} defaults to the selected
+##' link applied to \code{mu}.
+##' A warning indicates that the selected link may not be suitable for
+##' \code{ordbeta} because its inverse link can return values outside (0, 1).
+##' This warning is issued for links other than \code{logit}, \code{probit},
+##' and \code{cloglog}.
+##'
 ##' Denoting the variance as \eqn{V}, the dispersion parameter
 ##' as \eqn{\phi=\exp(\eta)}{phi=exp(eta)} (where \eqn{\eta}{eta} is the linear predictor from the dispersion model),
 ##' and the predicted mean as \eqn{\mu}{mu}:
@@ -140,7 +165,7 @@ get_nbinom_disp <- function(disp, pname1 = ".Theta", pname2 = "theta") {
 ##'      \item{compois}{Conway-Maxwell Poisson distribution: parameterized with the exact mean (Huang 2017), which differs from the parameterization used in the \pkg{COMPoissonReg} package (Sellers & Shmueli 2010, Sellers & Lotze 2015). \eqn{V=\mu\phi}{V=mu*phi}.}
 ##'      \item{genpois}{Generalized Poisson distribution (Consul & Famoye 1992). \eqn{V=\mu\exp(\eta)}{V=mu*exp(eta)}. (Note that Consul & Famoye (1992) define \eqn{\phi}{phi} differently.) Our implementation is taken from the \code{HMMpa} package, based on Joe and Zhu (2005) and implemented by Vitali Witowski.}
 ##'      \item{beta}{Beta distribution: parameterization of Ferrari and Cribari-Neto (2004)
-##' and the \pkg{betareg} package (Cribari-Neto and Zeileis 2010); \eqn{V=\mu(1-\mu)/(\phi+1)}{V=mu*(1-mu)/(phi+1)}}
+##' and the \pkg{betareg} package (Cribari-Neto and Zeileis 2010); \eqn{V=\mu(1-\mu)/(\phi+1)}{V=mu*(1-mu)/(phi+1)}. The \code{"loglog"} link is also available}
 ##'     \item{betabinomial}{Beta-binomial distribution: parameterized according to Morris (1997). \eqn{V=\mu(1-\mu)(n(\phi+n)/(\phi+1))}{V=mu*(1-mu)*(n*(phi+n)/(phi+1))}}
 ##'      \item{combinomial}{Conway-Maxwell-Binomial distribution: mean-parameterized as in Huang (2017) but for the binomial. The dispersion parameter \eqn{\nu}{nu} controls under- (\eqn{\nu>1}) and over- (\eqn{\nu<1}) dispersion relative to the binomial; \eqn{\nu=1} recovers the binomial. \eqn{V} has no closed form and is computed numerically.}
 ##'      \item{tweedie}{Tweedie distribution: \eqn{V=\phi\mu^{power}}{V=phi*mu^power}. The power parameter is restricted to the interval \eqn{1<power<2}, i.e. the compound Poisson-gamma distribution. Code taken from the \code{tweedie} package, written by Peter Dunn. The power parameter (designated \code{psi} in the list of parameters) uses the link function \code{qlogis(psi-1.0)}; thus one can fix the power parameter to a specified value using \code{start = list(psi = qlogis(fixed_power-1.0)), map = list(psi = factor(NA))}.}
@@ -150,7 +175,7 @@ get_nbinom_disp <- function(disp, pname1 = ".Theta", pname2 = "theta") {
 ##'      \item{skewnormal}{Skew-normal, parameterized by the mean, standard deviation, and shape (Azzalini & Capitanio, 2014); constant \eqn{V=\phi^2}{V=phi^2}}
 ##' \item{bell}{Bell distribution (see Castellares et al 2018).
 ##' }
-##'      \item{ordinal}{Cumulative-link model (proportional odds with the logit link) for an ordinal response (Agresti 2010; e.g. \code{MASS::polr}, \code{ordinal::clm}). The available links are \code{"logit"}, \code{"probit"} and \code{"cloglog"}. The response should be an ordered factor (or 1-based integer category codes). The K-1 ordered thresholds (cutpoints) are stored internally in the \code{psi} parameter vector via a softmax parameterization (cf. Koslik et al 2025): \code{psi} contains log-weights relative to the last category (with the logit link, of the K baseline (linear predictor = 0) category probabilities), and \code{theta = qlogis(cumsum(softmax(c(psi, 0))))}, which is increasing by construction; use \code{family_params()} to extract the thresholds on the threshold scale. \code{summary()} and Wald \code{confint()} report the thresholds on the threshold scale with delta-method standard errors; the thresholds have Wald intervals only. \code{vcov(., full = TRUE)}, \code{profile()} and the "profile" and "uniroot" methods of \code{confint()} work with the internal parameters, labelled \code{psi1}, \code{psi2}, .... A formula without an intercept is fitted with one added (with a warning); \code{ordinal::clm} and \code{MASS::polr} give the same warning and the same fit, though they keep the intercept-free coding and drop an aliased column. As in other cumulative-link software, the linear predictor enters the model as \eqn{\theta_j - \eta}{theta_j - eta} (so positive coefficients shift the response toward higher categories) and the fixed-effect intercept is fixed to zero (absorbed into the thresholds). Fitted/predicted mean values are reported as the expected category index \eqn{E[Y] = \sum_j j P(Y=j)}{E[Y] = sum_j j P(Y=j)}. \code{residuals()} works with types \code{"response"} and \code{"dunn-smyth"}. \code{simulate_new()} supports this family, taking the number of categories from \code{newparams$psi}. \code{REML=TRUE} integrates out the fixed effects but not the thresholds, so the appropriate REML correction for this family is unsettled; it is allowed but warns.}
+##'      \item{ordinal}{Cumulative-link model (proportional odds with the logit link) for an ordinal response (Agresti 2010; e.g. \code{MASS::polr}, \code{ordinal::clm}). The available links are \code{"logit"}, \code{"probit"}, \code{"cloglog"}, \code{"loglog"} and \code{"cauchit"}, all of which \code{ordinal::clm} also offers. The response should be an ordered factor (or 1-based integer category codes). The K-1 ordered thresholds (cutpoints) are stored internally in the \code{psi} parameter vector via a softmax parameterization (cf. Koslik et al 2025): \code{psi} contains log-weights relative to the last category (with the logit link, of the K baseline (linear predictor = 0) category probabilities), and \code{theta = qlogis(cumsum(softmax(c(psi, 0))))}, which is increasing by construction; use \code{family_params()} to extract the thresholds on the threshold scale. \code{summary()} and Wald \code{confint()} report the thresholds on the threshold scale with delta-method standard errors; the thresholds have Wald intervals only. \code{vcov(., full = TRUE)}, \code{profile()} and the "profile" and "uniroot" methods of \code{confint()} work with the internal parameters, labelled \code{psi1}, \code{psi2}, .... A formula without an intercept is fitted with one added (with a warning); \code{ordinal::clm} and \code{MASS::polr} give the same warning and the same fit, though they keep the intercept-free coding and drop an aliased column. As in other cumulative-link software, the linear predictor enters the model as \eqn{\theta_j - \eta}{theta_j - eta} (so positive coefficients shift the response toward higher categories) and the fixed-effect intercept is fixed to zero (absorbed into the thresholds). Fitted/predicted mean values are reported as the expected category index \eqn{E[Y] = \sum_j j P(Y=j)}{E[Y] = sum_j j P(Y=j)}. \code{residuals()} works with types \code{"response"} and \code{"dunn-smyth"}. \code{simulate_new()} supports this family, taking the number of categories from \code{newparams$psi}. \code{REML=TRUE} integrates out the fixed effects but not the thresholds, so the appropriate REML correction for this family is unsettled; it is allowed but warns.}
 ##' }
 ##' @references
 ##' \itemize{
@@ -530,16 +555,34 @@ ordbeta <- function(link="logit") {
                                     stop("y values must be 0 <= y <= 1")
                                 mustart <- y
                             }),
-              ## from beta: not sure this is right ... ??
-              variance=function(mu) { warning("ordbeta variance function untested"); mu*(1-mu) }
+              ## Full mixture variance, including endpoint masses and precision.
+              variance=function(mu, phi, cutpoints,
+                                eta=if (is.character(link)) make.link(link)$linkfun(mu)
+                                    else link$linkfun(mu)) {
+                  p0 <- plogis(cutpoints[1] - eta)
+                  p1 <- plogis(eta - cutpoints[2])
+                  pc <- plogis(eta - cutpoints[1]) - p1
+                  M <- p1 + pc * mu
+                  ## Within-class variance plus squared distance from M for each class.
+                  pc * (mu * (1 - mu) / (phi + 1) + (mu - M)^2) +
+                      p0 * M^2 + p1 * (1 - M)^2
+              }
               )
-    return(make_family(r,link))
+    r <- make_family(r, link)
+    if (!r$link %in% c("logit", "probit", "cloglog")) {
+      warning(
+        "The '", r$link,
+        "' link may not be suitable for the ordbeta family, ",
+        "because its inverse link can return values outside (0, 1)."
+      )
+    }
+    return(r)
 }
 
 #' @export
 #' @rdname nbinom2
 ordinal <- function(link="logit") {
-    okLinks <- c("logit", "probit", "cloglog")
+    okLinks <- c("logit", "probit", "cloglog", "loglog", "cauchit")
     link_nm <- if (is.character(link)) link else link$name
     if (!link_nm %in% okLinks) {
         stop("the ordinal family only supports these links: ",
@@ -601,7 +644,10 @@ bell <- function(link="log") {
 ## phi: dispersion parameter, as returned by predict(type = "disp")
 ## shape: extra family parameter(s), as returned by family_params()
 ## size: number of trials (binomial-type families)
-full_variance <- function(fam, mu, phi = NULL, shape = NULL, size = NULL) {
+## cutpoints: ordered-beta cutpoints on the linear-predictor scale
+## eta: linear predictor, evaluated only when used by the variance function
+full_variance <- function(fam, mu, phi = NULL, shape = NULL, size = NULL,
+                          cutpoints = NULL, eta = fam$linkfun(mu)) {
     if (is.null(v <- fam$variance)) {
         stop("variance function undefined for family ", sQuote(fam$family))
     }
@@ -612,6 +658,8 @@ full_variance <- function(fam, mu, phi = NULL, shape = NULL, size = NULL) {
     vargs$theta <- vargs$phi <- vargs$alpha <- phi
     vargs$shape <- vargs$power <- vargs$psi <- unname(shape)
     vargs$size <- size
+    if ("cutpoints" %in% vformals) vargs$cutpoints <- cutpoints
+    if ("eta" %in% vformals) vargs$eta <- eta
     if (length(miss <- setdiff(vformals, names(vargs))) > 0) {
         stop("variance function for family ", sQuote(fam$family),
              " needs ", paste(sQuote(miss), collapse = ", "))
