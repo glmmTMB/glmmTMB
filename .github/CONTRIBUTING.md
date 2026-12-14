@@ -32,7 +32,10 @@ fixes, and code contributions are all welcome.
 ## Contributions written with AI/LLM assistance
 
 Using an LLM or coding agent to help find problems, write code, or write the
-text of an issue or PR is OK. **However:**
+text of an issue or PR is OK. Please read the
+[contributor pledge](https://contributorpledge.com) and consider signing.
+
+When using a coding agent:
 
 - **Disclose it.** Say in the issue or PR that you used an LLM, and roughly
   for what (finding the problem, writing the fix, writing the tests, writing
@@ -42,12 +45,15 @@ text of an issue or PR is OK. **However:**
   in your own words. We are happy to discuss ambiguous points in the issue or
   PR.
 - **Your PR will be read by human beings.** Keep issue and PR descriptions
-  concise: state the problem, the fix, and how it was tested. Please don't
-  paste long LLM-generated explanations.
+  *concise*: state the problem, the fix, and how it was tested. Please don't
+  paste long LLM-generated explanations (or have your agent post them).
 - **Tell us whether you hit the problem in real use.** Problems you
   encountered in your own work are especially valuable. If a problem was found
   by an automated or LLM-assisted code review, say so; such reports are still
-  welcome, but we may prioritize them differently.
+  welcome, but we may prioritize them differently. In particular, we would like
+  to know the reasons for/context in which you are running code audits or test
+  suites; is this for a company that is basing a consulting platform in part on
+  this package?
 - **No bulk or automated submissions.** Please don't open many issues or PRs
   at once from an automated pipeline. Open one issue that collects the
   problems you found, and wait for a response before opening PRs.
