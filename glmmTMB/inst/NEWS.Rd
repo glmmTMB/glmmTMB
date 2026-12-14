@@ -109,6 +109,9 @@
   } % user-visible changes
   \subsection{BUG FIXES}{
     \itemize{
+      \item \code{VarCorr()} prints the estimated correlation for
+      \code{cs()} and \code{homcs()} random effects when
+      \code{full_cor = FALSE} (GH #1297).
       \item \code{anova()} with \code{ddf} specified no longer gives the
       spurious warning "object length is not a multiple of subscript
       length" when it names the models
