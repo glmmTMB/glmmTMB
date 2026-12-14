@@ -20,6 +20,8 @@ fixes, and code contributions are all welcome.
   it. This saves effort on both sides.
 - Keep each pull request focused on a single problem. If you have found
   several problems, separate PRs are easier to review than one large one.
+- Documentation and `NAMESPACE` are generated with roxygen2: edit the
+  comments in `glmmTMB/R/` rather than the files in `glmmTMB/man/`.
 - Include a NEWS entry (`glmmTMB/inst/NEWS.Rd`) and regression tests
   (`glmmTMB/tests/testthat/`). If the new tests add more than a few seconds of
   check time, put them behind `skip_on_cran()`.
