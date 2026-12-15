@@ -45,9 +45,12 @@ dof_KR <- function(model) {
 ## Covariance matrix of the *estimated* conditional fixed effects (see
 ## .beta_spaces()): what the Kenward-Roger and Satterthwaite machinery
 ## works with. A 0 x 0 matrix if no coefficient is estimated at all (every
-## coefficient fixed via 'map'), in which case vcov() returns NULL
+## coefficient fixed via 'map'), in which case vcov() returns NULL.
+## No fallback for NA values: the ddf also need the covariance matrix of the
+## covariance parameters, which is unavailable in that case
 .Phi_est <- function(model, component = "cond") {
-    Phi <- stats::vcov(model, include_nonest = FALSE)[[component]]
+    Phi <- stats::vcov(model, include_nonest = FALSE,
+                       fixef_vcov_fallback = "none")[[component]]
     if (is.null(Phi)) return(matrix(numeric(0), 0, 0))
     as.matrix(Phi)
 }

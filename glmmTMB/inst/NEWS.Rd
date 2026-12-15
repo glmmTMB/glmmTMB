@@ -26,6 +26,17 @@
   } % new features
   \subsection{USER-VISIBLE CHANGES}{
     \itemize{
+      \item When the covariance matrix of the fixed-effect parameters
+      contains \code{NA}/\code{NaN} values (e.g. because a random-effects
+      variance is estimated as nearly zero), \code{vcov()} and the
+      methods that use it (\code{summary()}, Wald \code{confint()}, ...)
+      now fall back to the covariance matrix conditional on the
+      estimated covariance parameters, with a warning; previously the
+      standard errors were \code{NaN}. The new argument
+      \code{fixef_vcov_fallback} of \code{glmmTMBControl()} and
+      \code{vcov()} turns off the warning (\code{"auto"}) or the
+      fallback (\code{"none"}). Sandwich estimators, finite-sample
+      degrees of freedom and standard errors of predictions are unchanged
       \item For \code{ordbeta}, simulation now matches the fitted endpoint
       probabilities in TMB and RTMB. \code{type="response"} returns the full
       mean and its standard error includes cutoff uncertainty;
