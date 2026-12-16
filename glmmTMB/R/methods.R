@@ -985,7 +985,8 @@ residuals.glmmTMB <- function(object, type=c("response", "pearson", "working", "
     na.act <- attr(object$frame,"na.action")
     mr <- napredict(na.act, model.response(object$frame))
     mu <- predict(object, re.form = re.form, fast = !pop_pred, type = "response")
-    wts <- model.weights(model.frame(object))
+    ## the model frame is never padded, unlike mr (na.exclude)
+    wts <- napredict(na.act, model.weights(model.frame(object)))
     if (is.null(wts)) wts <- rep(1, length(mr))
     ## binomial model specified as (success,failure)
     if (!is.null(dim(mr))) {

@@ -109,6 +109,10 @@
   } % user-visible changes
   \subsection{BUG FIXES}{
     \itemize{
+      \item Pearson and deviance residuals of models with \code{weights}
+      and \code{na.action = na.exclude} were misaligned with the weights
+      after the first omitted observation (with a recycling warning)
+      (GH #1384)
       \item \code{anova()} with \code{ddf} specified no longer gives the
       spurious warning "object length is not a multiple of subscript
       length" when it names the models

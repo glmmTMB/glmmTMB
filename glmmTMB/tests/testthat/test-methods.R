@@ -1254,3 +1254,19 @@ test_that("isGLMM", {
   fm0 <- update(fm_noRE, family = gaussian(link = "log"))
   expect_true(isGLMM(fm0))
 })
+
+test_that("residuals align weights with na.exclude (GH #1384)", {
+    dd <- transform(cbpp, prop = incidence/size)
+    dd$prop[c(3, 20)] <- NA
+    f_ex <- glmmTMB(prop ~ period, family = binomial, weights = size,
+                    data = dd, na.action = na.exclude)
+    f_om <- update(f_ex, na.action = na.omit)
+    for (type in c("pearson", "deviance")) {
+        r_ex <- expect_silent(residuals(f_ex, type = type))
+        expect_equal(length(r_ex), nrow(dd))
+        expect_true(all(is.na(r_ex[c(3, 20)])))
+        expect_equal(unname(r_ex[-c(3, 20)]),
+                     unname(residuals(f_om, type = type)),
+                     tolerance = 1e-6)
+    }
+})
