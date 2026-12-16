@@ -422,6 +422,67 @@ df.residual.glmmTMB <- function(object, ...) {
 }
 
 
+## Covariance matrix of the estimated fixed-effect parameters (beta,
+## betazi, betadisp, in TMB's order), conditional on the covariance
+## parameters (theta) but marginal over the random effects. For use when the
+## full Hessian can't be inverted, typically because it is NaN or singular in
+## the theta direction. Family parameters (psi) can be strongly correlated
+## with beta (e.g. ordinal thresholds), so they are conditioned on only if
+## the matrix including them can't be inverted either.
+## 'Q' is the joint precision matrix (with dimnames) for REML fits, where
+## beta is integrated out and so is absent from the outer Hessian.
+## Returns NULL if no finite, positive definite matrix is available
+.fixef_vcov_cond <- function(object, sdr, Q = NULL) {
+    cache <- sdr$env
+    if (!is.null(cache$fixef_vcov_cond)) return(cache$fixef_vcov_cond$V)
+    nms <- if (is.null(Q)) names(sdr$par.fixed) else rownames(Q)
+    hess <- if (is.null(Q)) {
+        function(keep) .outer_hessian(object$obj, sdr$par.fixed, keep)
+    } else {
+        function(keep) {
+            b <- nms %in% c("b", "bzi", "bdisp")
+            Qk <- Q[b | keep, b | keep, drop = FALSE]
+            GMRFmarginal(Qk, which(keep[b | keep]))
+        }
+    }
+    V <- NULL
+    for (tag in c("^(beta|psi)", if (any(nms == "psi")) "^beta")) {
+        keep <- grepl(tag, nms)
+        V <- tryCatch({
+            H <- as.matrix(hess(keep))
+            ## chol() fails for matrices that aren't positive definite, but
+            ## not reliably for non-finite ones
+            if (all(is.finite(H))) chol2inv(chol((H + t(H))/2))
+        }, error = function(e) NULL)
+        if (!is.null(V) && all(is.finite(V))) {
+            i <- grepl("^beta", nms[keep])
+            V <- V[i, i, drop = FALSE]
+            break
+        }
+        V <- NULL
+    }
+    ## wrapped in a list so that a failure (NULL) is cached too
+    if (is.environment(cache)) cache$fixef_vcov_cond <- list(V = V)
+    V
+}
+
+## Hessian of the (Laplace-approximated) marginal negative log-likelihood for
+## a subset of the top-level parameters, with the others fixed
+.outer_hessian <- function(obj, par, keep) {
+    ee <- obj$env
+    ## evaluating fn/gr changes the stored parameter values
+    vars <- intersect(c("last.par", "last.par.best", "last.par.ok",
+                        "last.par1", "last.par2", "value.best"), ls(ee))
+    orig <- mget(vars, envir = ee)
+    on.exit(list2env(orig, envir = ee))
+    full <- function(p) replace(par, which(keep), p)
+    suppressWarnings(
+        optimHess(par[keep],
+                  fn = function(p) obj$fn(full(p)),
+                  gr = function(p) obj$gr(full(p))[keep])
+    )
+}
+
 ##' Calculate Variance-Covariance Matrix for a Fitted glmmTMB model
 ##'
 ##' @param object a \dQuote{glmmTMB} fit
@@ -431,12 +492,18 @@ df.residual.glmmTMB <- function(object, ...) {
 ##' @param cluster grouping factor for the sandwich estimator, only used if \code{sandwich==TRUE}.
 ##' @param \dots ignored, for method compatibility
 ##' @return By default (\code{full==FALSE}), a list of separate variance-covariance matrices for each model component (conditional, zero-inflation, dispersion).  If \code{full==TRUE}, a single square variance-covariance matrix for \emph{all} top-level model parameters (conditional, dispersion, and variance-covariance parameters)
+##' @param fixef_vcov_fallback what to do when the covariance matrix of the fixed-effect parameters contains \code{NA}/\code{NaN} values: see \code{\link{glmmTMBControl}}. The default is the value set in \code{\link{glmmTMBControl}} when the model was fitted (\code{"warning"} for fits that do not store one). Ignored if \code{sandwich==TRUE}.
 ##' @importFrom TMB MakeADFun sdreport
-##' @importFrom stats vcov
+##' @importFrom stats vcov optimHess
 ##' @importFrom utils combn
 ##' @export
 vcov.glmmTMB <- function(object, full = FALSE, include_nonest = TRUE, 
-                         sandwich = FALSE, cluster = getGroups(object), ...) {
+                         sandwich = FALSE, cluster = getGroups(object),
+                         fixef_vcov_fallback = object$modelInfo$fixef_vcov_fallback,
+                         ...) {
+  ## NULL (fits that do not store a setting) gives the first choice
+  fixef_vcov_fallback <- match.arg(fixef_vcov_fallback,
+                                   c("warning", "auto", "none"))
   check_dots(..., .ignore = "complete")
   REML <- isREML(object)
   stopifnot(is.logical(sandwich) && length(sandwich) == 1L)
@@ -452,6 +519,7 @@ vcov.glmmTMB <- function(object, full = FALSE, include_nonest = TRUE,
   if (REML && sandwich) {
     stop("sandwich estimator is not available for REML fits")
   }
+  Q <- NULL
   if (REML && !is.null(sdr$jointPrecision)) {
       ## NOTE: This code would also work in non-REML case provided
       ## that jointPrecision is present in the object.
@@ -474,6 +542,31 @@ vcov.glmmTMB <- function(object, full = FALSE, include_nonest = TRUE,
         sandwich(object, full = TRUE, cluster = cluster, rawnames = TRUE)
       } else {
         sdr$cov.fixed
+      }
+  }
+  ## cov.all.parms has only estimated parameters, so NAs for mapped or
+  ## rank-deficient coefficients (added below) don't trigger the fallback
+  if (!sandwich && fixef_vcov_fallback != "none") {
+      is_beta <- grepl("^beta", colnames(cov.all.parms))
+      if (anyNA(cov.all.parms[is_beta, is_beta])) {
+          V <- .fixef_vcov_cond(object, sdr, Q)
+          if (!is.null(V)) {
+              cov.all.parms[is_beta, ] <- NA_real_
+              cov.all.parms[, is_beta] <- NA_real_
+              cov.all.parms[is_beta, is_beta] <- V
+          }
+          if (fixef_vcov_fallback == "warning") {
+              msg <- "covariance matrix of the fixed effects contains NA values; "
+              msg <- paste0(msg, if (is.null(V)) {
+                  "the fallback computation also failed. See help('diagnose')"
+              } else {
+                  paste("using a fallback that treats the estimated covariance",
+                        "parameters as known, so standard errors may be too small.",
+                        "See 'fixef_vcov_fallback' in help('glmmTMBControl'),",
+                        "help('diagnose')")
+              })
+              warning(msg, call. = FALSE)
+          }
       }
   }
   keepTag <- if (full) { "."
@@ -861,8 +954,8 @@ ordinal_thresholds <- function(object) {
 ## with every element fixed the thresholds get standard error 0
 ordinal_psi_vcov <- function(object) {
     vi <- psi_block_pos(object, include_nonest = FALSE)
-    V <- as.matrix(vcov(object, full = TRUE,
-                        include_nonest = FALSE))[vi, vi, drop = FALSE]
+    V <- as.matrix(vcov(object, full = TRUE, include_nonest = FALSE,
+                        fixef_vcov_fallback = "none"))[vi, vi, drop = FALSE]
     k <- length(object$modelInfo$ord_levels) - 1L
     A <- .map_A(object$obj$env$map[["psi"]], k)
     V <- A %*% V %*% t(A)
@@ -1581,7 +1674,8 @@ confint.glmmTMB <- function (object, parm = NULL, level = 0.95,
         ## from the estimated-only vcov: the default include_nonest = TRUE
         ## also lists mapped parameters, which shifts the labels
         rownames(L) <- rownames(vcov(object, full = TRUE,
-                                     include_nonest = FALSE))[parm]
+                                     include_nonest = FALSE,
+                                     fixef_vcov_fallback = "none"))[parm]
         if (estimate) {
             ee <- object$obj$env
             par <- ee$last.par.best
@@ -2329,7 +2423,9 @@ bread.glmmTMB <- function(x, full = FALSE, rawnames = FALSE, ...) {
     ## estfun() does (the default vcov() follows the coefficients and has
     ## rows for coefficients fixed via 'map' or dropped); its rows are
     ## named as in .est_parnames()
-    res <- vcov(x, full = full, include_nonest = FALSE)
+    ## no fallback: the sandwich needs the covariance of all parameters
+    res <- vcov(x, full = full, include_nonest = FALSE,
+                fixef_vcov_fallback = "none")
     if (full) {
         parnames <- if (rawnames) names(x$fit$par) else .est_parnames(x)
         rownames(res) <- colnames(res) <- parnames
@@ -2554,6 +2650,12 @@ sandwich.glmmTMB <- function(x, full = FALSE, cluster = getGroups(x), rawnames =
     # Note that we always start from the full sandwich, and then subset
     # below if we don't want the full sandwich.
     bread_matrix <- bread(x, full = TRUE, rawnames = rawnames, ...)
+    if (anyNA(bread_matrix)) {
+        warning("covariance matrix of the model parameters contains NA values, ",
+                "so the sandwich estimator is not available ",
+                "('fixef_vcov_fallback' does not apply to it). ",
+                "See help('diagnose')", call. = FALSE)
+    }
     meat_matrix <- meatHC(x, full = TRUE, cluster = cluster, rawnames = rawnames, ...)
     res <- bread_matrix %*% meat_matrix %*% bread_matrix
 

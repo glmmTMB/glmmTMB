@@ -10,6 +10,7 @@
   include_nonest = TRUE,
   sandwich = FALSE,
   cluster = getGroups(object),
+  fixef_vcov_fallback = object$modelInfo$fixef_vcov_fallback,
   ...
 )
 }
@@ -23,6 +24,8 @@
 \item{sandwich}{use the sandwich estimator for the variance-covariance matrix? (this only works for ML fits, but not for REML fits)}
 
 \item{cluster}{grouping factor for the sandwich estimator, only used if \code{sandwich==TRUE}.}
+
+\item{fixef_vcov_fallback}{what to do when the covariance matrix of the fixed-effect parameters contains \code{NA}/\code{NaN} values: see \code{\link{glmmTMBControl}}. The default is the value set in \code{\link{glmmTMBControl}} when the model was fitted (\code{"warning"} for fits that do not store one). Ignored if \code{sandwich==TRUE}.}
 
 \item{\dots}{ignored, for method compatibility}
 }
