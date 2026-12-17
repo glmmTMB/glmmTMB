@@ -120,6 +120,12 @@
   } % user-visible changes
   \subsection{BUG FIXES}{
     \itemize{
+      \item \code{skewnormal} fits starting with a free shape parameter at
+      zero now compare negative and positive perturbations of the symmetric
+      fit and optimize once from the better starting value. This avoids
+      stopping at the stationary zero-shape solution for skewed data
+      (GH #1375), adding one optimizer run. Nonzero shape starts and fixed
+      shape parameters are unchanged.
       \item Pearson and deviance residuals of models with \code{weights}
       and \code{na.action = na.exclude} were misaligned with the weights
       after the first omitted observation (with a recycling warning)
