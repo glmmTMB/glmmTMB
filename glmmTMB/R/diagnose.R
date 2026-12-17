@@ -60,7 +60,8 @@ diagnose <- function(fit,
     ss <- suppressWarnings(summary(fit$sdr))
     ss <- ss[grepl("^(beta|theta|psi)", rownames(ss)), ]
     ## easiest way to get names corresponding to all of the parameters
-    vv <- try(vcov(fit, full = TRUE, include_nonest = FALSE))
+    vv <- try(vcov(fit, full = TRUE, include_nonest = FALSE,
+                   fixef_vcov_fallback = "none"))
     if (!inherits(vv, "try-error")) {
         nn <- colnames(vv)
     } else {

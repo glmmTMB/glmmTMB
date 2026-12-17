@@ -26,6 +26,17 @@
   } % new features
   \subsection{USER-VISIBLE CHANGES}{
     \itemize{
+      \item When the covariance matrix of the fixed-effect parameters
+      contains \code{NA}/\code{NaN} values (e.g. because a random-effects
+      variance is estimated as nearly zero), \code{vcov()} and the
+      methods that use it (\code{summary()}, Wald \code{confint()}, ...)
+      now fall back to the covariance matrix conditional on the
+      estimated covariance parameters, with a warning; previously the
+      standard errors were \code{NaN}. The new argument
+      \code{fixef_vcov_fallback} of \code{glmmTMBControl()} and
+      \code{vcov()} turns off the warning (\code{"auto"}) or the
+      fallback (\code{"none"}). Sandwich estimators, finite-sample
+      degrees of freedom and standard errors of predictions are unchanged
       \item For \code{ordbeta}, simulation now matches the fitted endpoint
       probabilities in TMB and RTMB. \code{type="response"} returns the full
       mean and its standard error includes cutoff uncertainty;
@@ -115,6 +126,10 @@
       stopping at the stationary zero-shape solution for skewed data
       (GH #1375), adding one optimizer run. Nonzero shape starts and fixed
       shape parameters are unchanged.
+      \item Pearson and deviance residuals of models with \code{weights}
+      and \code{na.action = na.exclude} were misaligned with the weights
+      after the first omitted observation (with a recycling warning)
+      (GH #1384)
       \item \code{anova()} with \code{ddf} specified no longer gives the
       spurious warning "object length is not a multiple of subscript
       length" when it names the models
