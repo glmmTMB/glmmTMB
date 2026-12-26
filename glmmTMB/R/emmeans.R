@@ -329,8 +329,11 @@ emm_basis.glmmTMB <- function (object, trms, xlev, grid, component = c("cond", "
             ## The conditional coefficients come first in the full vcov;
             ## the psi block is taken by position (a fixed-effect column
             ## may also be called "psi2")
+            ## no fallback for NA values: it doesn't provide the (beta, psi)
+            ## covariances
             Vest <- as.matrix(vcov(object, full = TRUE,
-                                   include_nonest = FALSE))
+                                   include_nonest = FALSE,
+                                   fixef_vcov_fallback = "none"))
             sp <- .beta_spaces(object, "cond")
             Apsi <- .map_A(object$obj$env$map[["psi"]], k)
             vi <- c(seq_len(sp$p_est),

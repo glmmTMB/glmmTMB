@@ -1701,6 +1701,7 @@ glmmTMB <- function(
 ##' @param full_cor compute full correlation matrices? can be either a length-1 logical vector (TRUE/FALSE) to include full correlation matrices for all or none of the random-effect terms in the model, or a logical vector with length equal to the number of correlation matrices, to include/exclude correlation matrices individually
 ##' @param drop_unused_levels drop unused levels in grouping variables?
 ##' @param use_rtmb override the global \code{\link{useRTMB}} setting for this fit only? \code{NULL} leaves the current setting unchanged; \code{TRUE} uses the RTMB backend for this fit and then restores the previous setting; \code{FALSE} similarly uses the TMB backend for this fit and then restores the previous setting.
+##' @param fixef_vcov_fallback what to do when the covariance matrix of the fixed-effect parameters contains \code{NA}/\code{NaN} values, which can happen when a random-effects variance is estimated as (nearly) zero. \code{"warning"} and \code{"auto"} both fall back to the covariance matrix of the fixed effects conditional on the estimated covariance parameters (but not on the random effects), i.e. treating the covariance parameters as known; \code{"warning"} also gives a warning. \code{"none"} leaves the \code{NA} values. The fallback ignores uncertainty in the covariance parameters, so standard errors may be too small. It is used by \code{\link{vcov.glmmTMB}} and methods that depend on it (\code{summary}, Wald confidence intervals, etc.), but not for sandwich estimators, finite-sample degrees of freedom, or standard errors of predictions.
 ##' @details
 ##' By default, \code{\link{glmmTMB}} uses the nonlinear optimizer
 ##' \code{\link{nlminb}} for parameter estimation. Users may sometimes
@@ -1753,7 +1754,8 @@ glmmTMBControl <- function(optCtrl=NULL,
                            conv_check = c("warning", "skip"),
                            full_cor = TRUE,
                            drop_unused_levels = TRUE,
-                           use_rtmb = NULL) {
+                           use_rtmb = NULL,
+                           fixef_vcov_fallback = c("warning", "auto", "none")) {
 
     if (is.null(optCtrl) && identical(optimizer,nlminb)) {
         optCtrl <- list(iter.max=300, eval.max=400)
@@ -1784,6 +1786,7 @@ glmmTMBControl <- function(optCtrl=NULL,
     
     rank_check <- match.arg(rank_check)
     conv_check <- match.arg(conv_check)
+    fixef_vcov_fallback <- match.arg(fixef_vcov_fallback)
     if (!is.null(use_rtmb) &&
         (!is.logical(use_rtmb) || length(use_rtmb) != 1L || is.na(use_rtmb))) {
         stop("'use_rtmb' in glmmTMBControl() must be NULL, TRUE, or FALSE")
@@ -1796,7 +1799,7 @@ glmmTMBControl <- function(optCtrl=NULL,
     ## (TMB tweedie derivatives currently slow)
     namedList(optCtrl, profile, collect, parallel, optimizer, optArgs,
               eigval_check, zerodisp_val, start_method, rank_check, conv_check,
-              full_cor, drop_unused_levels, use_rtmb)
+              full_cor, drop_unused_levels, use_rtmb, fixef_vcov_fallback)
 }
 
 ##' collapse duplicated observations
@@ -2331,6 +2334,7 @@ finalizeTMB <- function(TMBStruc, obj, fit, h = NULL, data.tmb.old = NULL) {
                                 map,
                                 sparseX,
                                 parallel = control$parallel,
+                                fixef_vcov_fallback = control$fixef_vcov_fallback,
                                 priors = set_class(priors, "glmmTMB_prior"),
                                 packageVersion = packageVersion("glmmTMB")))
 
@@ -2517,7 +2521,8 @@ summary.glmmTMB <- function(object, sandwich = FALSE, ddf=c("asymptotic", "kenwa
         estimated <- !is.na(free)
         se <- numeric(length(estimate))
         if (any(estimated)) {
-            V <- vcov(object, full = TRUE, include_nonest = FALSE)
+            V <- vcov(object, full = TRUE, include_nonest = FALSE,
+                      fixef_vcov_fallback = "none")
             ## psi is the final parameter block; index the actual covariance rows.
             i <- utils::tail(seq_len(nrow(V)), length(unique(free[estimated])))
             se[estimated] <- sqrt(diag(V)[i])[free[estimated]]

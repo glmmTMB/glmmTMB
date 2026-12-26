@@ -161,7 +161,9 @@ hasRandom <- function(x) {
 ##' @param include_nonest include mapped parameter indices for non-estimated (mapped or rank-deficient/dropped) parameters?
 ##' @noRd
 getParms <- function(parm=NULL, object, full=FALSE, include_nonest = FALSE) {
-    vv <- vcov(object, full=TRUE, include_nonest = include_nonest)
+    ## only the names are used
+    vv <- vcov(object, full=TRUE, include_nonest = include_nonest,
+               fixef_vcov_fallback = "none")
     sds <- sqrt(diag(vv))
     pnames <- names(sds) <- rownames(vv)       ## parameter names (user-facing)
     ee <- object$obj$env
