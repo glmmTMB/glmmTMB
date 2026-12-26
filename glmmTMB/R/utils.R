@@ -545,7 +545,7 @@ up2date <- function(oldfit, update_gauss_disp = FALSE) {
 
   }
 
-  for (t in c("condReStruc", "ziRestruc", "dispRestruc")) {
+  for (t in c("condReStruc", "ziReStruc", "dispReStruc")) {
       for (i in seq_along(oldfit$modelInfo$reStruc[[t]])) {
           oldfit$modelInfo$reStruc[[t]][[i]]$simCode <- .valid_simcode[["random"]]
       }
