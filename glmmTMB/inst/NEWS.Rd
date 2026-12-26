@@ -126,6 +126,9 @@
       stopping at the stationary zero-shape solution for skewed data
       (GH #1375), adding one optimizer run. Nonzero shape starts and fixed
       shape parameters are unchanged.
+      \item \code{VarCorr()} prints the estimated correlation for
+      \code{cs()} and \code{homcs()} random effects when
+      \code{full_cor = FALSE} (GH #1297).
       \item Pearson and deviance residuals of models with \code{weights}
       and \code{na.action = na.exclude} were misaligned with the weights
       after the first omitted observation (with a recycling warning)
