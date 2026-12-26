@@ -120,6 +120,9 @@
   } % user-visible changes
   \subsection{BUG FIXES}{
     \itemize{
+      \item \code{VarCorr()} prints the estimated correlation for
+      \code{cs()} and \code{homcs()} random effects when
+      \code{full_cor = FALSE} (GH #1297).
       \item Pearson and deviance residuals of models with \code{weights}
       and \code{na.action = na.exclude} were misaligned with the weights
       after the first omitted observation (with a recycling warning)
