@@ -124,3 +124,25 @@ test_that("skewnormal restarts retain the selected random effects", {
     expect_equal(getME(fit, "b"), getME(reference, "b"), tolerance = 1e-4)
     expect_true(fit$sdr$pdHess)
 })
+
+test_that("zero-start search is skipped when psi is fixed via map (GH #1375)", {
+    n_calls <- 0
+    counting_nlminb <- function(...) {
+        n_calls <<- n_calls + 1
+        nlminb(...)
+    }
+    ctrl <- glmmTMBControl(optimizer = counting_nlminb)
+    dd <- data.frame(id = seq_len(200))
+    dd$y <- simulate_new(~1, family = skewnormal, newdata = dd,
+                         newparams = list(beta = 1, betadisp = log(2),
+                                          psi = 3), seed = 1)[[1]]
+
+    fixed <- glmmTMB(y ~ 1, family = skewnormal, data = dd,
+                     map = list(psi = factor(NA)), control = ctrl)
+    expect_equal(n_calls, 1)
+    expect_equal(unname(family_params(fixed)), 0)
+
+    n_calls <- 0
+    free <- glmmTMB(y ~ 1, family = skewnormal, data = dd, control = ctrl)
+    expect_equal(n_calls, 2)
+})
