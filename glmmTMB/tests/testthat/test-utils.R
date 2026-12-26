@@ -1,5 +1,6 @@
 stopifnot(require("testthat"),
-          require("glmmTMB"))
+          require("glmmTMB"),
+          require("reformulas"))
 
 test_that("addForm", {
     expect_equal(addForm(y~x,~1,~z),y~x+1+z)

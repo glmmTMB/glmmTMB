@@ -30,6 +30,10 @@ ones that matter most for automated or LLM-assisted work.
 
 - The R package is in the `glmmTMB/` subdirectory; the C++ (TMB) template is
   `glmmTMB/src/glmmTMB.cpp`.
+- Documentation and `NAMESPACE` are generated with roxygen2: edit the
+  comments in `glmmTMB/R/` and regenerate (`make doc-update` and
+  `make namespace-update` from the repository root); don't edit
+  `glmmTMB/man/*.Rd` or `glmmTMB/NAMESPACE` by hand.
 - Add a NEWS entry to `glmmTMB/inst/NEWS.Rd` and regression tests under
   `glmmTMB/tests/testthat/`. Gate tests that take more than a few seconds
   behind `skip_on_cran()`.

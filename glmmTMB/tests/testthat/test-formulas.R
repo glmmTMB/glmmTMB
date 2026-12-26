@@ -1,5 +1,6 @@
 stopifnot(require("testthat"),
-          require("glmmTMB"))
+          require("glmmTMB"),
+          require("reformulas"))
 
 context("formula parsing")
 
