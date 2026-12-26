@@ -1579,9 +1579,15 @@ test_that("RTMB covariance reports respect full_cor = FALSE", {
       numeric(case$n), case$theta, term
     )
 
-    expect_identical(
+    ## cs/homcs report the shared correlation even in compact mode
+    expected <- if (name %in% c("cs", "homcs")) {
+      matrix(2 * plogis(0.2) - 1, 1, 1)
+    } else {
+      matrix(NaN, 1, 1)
+    }
+    expect_equal(
       result$corr,
-      matrix(NaN, 1, 1),
+      expected,
       info = name
     )
   }
