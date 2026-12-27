@@ -1150,9 +1150,16 @@ residuals.glmmTMB <- function(object, type=c("response", "pearson", "working", "
                    pit_norm_resids(cump(mr - 1), cump(mr))
                } else {
                    phi <- predict(object, type = "disp")
+                   zprob <- 0
+                   if (!noZI(object) && fam$family != "gaussian") {
+                       ## the CDF needs the conditional mean, not mu * (1 - zprob)
+                       mu <- predict(object, type = "conditional", re.form = re.form)
+                       zprob <- predict(object, type = "zprob", re.form = re.form)
+                   }
                    ## wts holds the number of trials for binomial-type responses
                    ## (cbind two-column or proportion-plus-weights specifications)
-                   dunnsmyth_resids(mr, mu, fam$fam, phi = phi, size = wts)
+                   dunnsmyth_resids(mr, mu, fam$fam, phi = phi, size = wts,
+                                    zprob = zprob)
                }
            },
            deviance = {
@@ -2307,7 +2314,9 @@ pit_norm_resids <- function(a, b) {
     resid
 }
 
-dunnsmyth_resids <- function(yobs, mu, family, phi=NULL, size=NULL) {
+## mu: mean of the conditional distribution (without zero-inflation)
+## zprob: probability of an extra zero
+dunnsmyth_resids <- function(yobs, mu, family, phi=NULL, size=NULL, zprob=0) {
     res.families <- c("poisson", "nbinom2", "nbinom1", "binomial", "genpois", "bell",
                       "combinomial")
     if (family == "gaussian") return(yobs-mu)
@@ -2340,6 +2349,9 @@ dunnsmyth_resids <- function(yobs, mu, family, phi=NULL, size=NULL) {
                    bell     = pbell)
     a <- do.call(pfun, c(list(yobs - 1, mu), args))
     b <- do.call(pfun, c(list(yobs, mu), args))
+    ## zero-inflated CDF: 0 below zero, zprob + (1 - zprob) * G(y) from zero on
+    a <- (yobs > 0) * zprob + (1 - zprob) * a
+    b <- zprob + (1 - zprob) * b
     pit_norm_resids(a, b)
 }
 
