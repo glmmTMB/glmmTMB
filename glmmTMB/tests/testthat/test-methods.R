@@ -915,6 +915,40 @@ test_that("dunn-smyth residuals: binomial with n > 1 trials", {
     expect_true(abs(sd(r) - 1) < 0.1)
 })
 
+test_that("dunn-smyth residuals: zero-inflation", {
+    skip_on_cran()
+    ## GH #1390: the CDF of the zero-inflated distribution is needed
+    set.seed(101)
+    n <- 1000
+    zi_dat <- data.frame(x = rnorm(n))
+    not_zi <- rbinom(n, size = 1, prob = 0.6)
+    mu <- exp(1 + 0.3 * zi_dat$x)
+    zi_dat$y_pois <- not_zi * rpois(n, mu)
+    zi_dat$y_nb <- not_zi * rnbinom(n, mu = mu, size = 2)
+    zi_dat$k <- not_zi * rbinom(n, size = 10, prob = plogis(0.4 * zi_dat$x))
+
+    m_pois <- glmmTMB(y_pois ~ x, ziformula = ~1, family = poisson, data = zi_dat)
+    m_nb <- glmmTMB(y_nb ~ x, ziformula = ~1, family = nbinom2, data = zi_dat)
+    m_bin <- glmmTMB(cbind(k, 10 - k) ~ x, ziformula = ~1, family = binomial,
+                     data = zi_dat)
+
+    ## P(Y <= y) computed by hand
+    p <- predict(m_pois, type = "zprob")
+    lambda <- predict(m_pois, type = "conditional")
+    cdf <- function(y) ifelse(y < 0, 0, p + (1 - p) * ppois(y, lambda))
+    set.seed(7)
+    u <- runif(n, cdf(zi_dat$y_pois - 1), cdf(zi_dat$y_pois))
+    set.seed(7)
+    expect_equal(residuals(m_pois, type = "dunn-smyth"), qnorm(u))
+
+    for (m in list(m_pois, m_nb, m_bin)) {
+        set.seed(7)
+        r <- residuals(m, type = "dunn-smyth")
+        expect_true(abs(mean(r)) < 0.1)
+        expect_true(abs(sd(r) - 1) < 0.1)
+    }
+})
+
 test_that("profiling with mapped parameters", {
     data("sleepstudy", package = "lme4")
     m1 <- glmmTMB(Reaction ~ Days,

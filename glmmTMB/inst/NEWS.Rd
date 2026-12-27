@@ -120,6 +120,11 @@
   } % user-visible changes
   \subsection{BUG FIXES}{
     \itemize{
+      \item \code{residuals(., type = "dunn-smyth")} now uses the CDF of
+      the zero-inflated distribution for models with zero-inflation;
+      previously it used the distribution without zero-inflation,
+      evaluated at the overall mean. Residuals of zero-inflated models
+      change (GH #1390)
       \item \code{model.frame()} no longer contains a duplicate
       \code{(offset)} column when the \code{offset} argument is used,
       so \code{model.offset(model.frame(fit))} no longer returns twice
