@@ -1499,7 +1499,10 @@ glmmTMB <- function(
     call$dispformula <- dispformula
 
     ## now work on evaluating model frame
-    m <- match(c("data", "subset", "weights", "na.action", "offset"),
+    ## 'offset' is deliberately not matched: it has already been added to the
+    ## formula as offset(...), and keeping it would add a second '(offset)'
+    ## column to the model frame (so model.offset() would double count it)
+    m <- match(c("data", "subset", "weights", "na.action"),
                names(mf), 0L)
     ## FIXME: could break if formula is not specified first ???
     mf <- mf[c(1L, m)]

@@ -120,6 +120,10 @@
   } % user-visible changes
   \subsection{BUG FIXES}{
     \itemize{
+      \item \code{model.frame()} no longer contains a duplicate
+      \code{(offset)} column when the \code{offset} argument is used,
+      so \code{model.offset(model.frame(fit))} no longer returns twice
+      the offset (GH #1388)
       \item \code{skewnormal} fits starting with a free shape parameter at
       zero now compare negative and positive perturbations of the symmetric
       fit and optimize once from the better starting value. This avoids
