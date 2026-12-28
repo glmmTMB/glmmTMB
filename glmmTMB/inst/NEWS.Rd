@@ -22,8 +22,6 @@
       \code{rstudent.glm()} (Pearson residuals, and a leave-one-out
       dispersion for Gaussian and Gamma families)
       (GH #1065, Kasper Kristensen)
-    }
-  }
       \item new covariance structure \code{cor} (unstructured correlation
       matrix with all variances fixed at 1), e.g. for repeated binary
       outcomes where only the correlations are identifiable
