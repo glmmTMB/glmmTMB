@@ -130,10 +130,20 @@ dZI <- function(density) {
 ## Fitting uses RTMB::dbinom_robust() to match glmmTMB.cpp:981.
 ## Simulation follows glmmTMB.cpp:982 but delegates to RTMB::dbinom(),
 ## because RTMB::dbinom_robust() does not provide rbinom_robust().
+## RTMB::dbinom_robust() has no derivatives with respect to x, which
+## hatvalues() needs (it makes yobs a parameter), so an AD x uses the same
+## formula through logspace_add(), as glmmtmb::dbinom_robust() in glmmTMB.cpp.
 dbinom_robust_rtmb <- function(x, size, logit_p, log = FALSE) {
   if (inherits(x, "simref")) {
     prob <- 1 / (1 + exp(-logit_p))
     return(RTMB::dbinom(x, size = size, prob = prob, log = log))
+  }
+  if (inherits(x, "advector")) {
+    zero <- 0 * logit_p
+    ans <- -x * RTMB::logspace_add(zero, -logit_p) -
+      (size - x) * RTMB::logspace_add(zero, logit_p) +
+      lgamma(size + 1) - lgamma(x + 1) - lgamma(size - x + 1)
+    return(if (log) ans else exp(ans))
   }
   RTMB::dbinom_robust(x, size = size, logit_p = logit_p, log = log)
 }

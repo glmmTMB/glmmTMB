@@ -97,6 +97,15 @@ estDisp <- function(object) {
     "betadisp" %in% pnames
 }
 
+## TRUE if Pearson residuals follow the base-R (lm()/glm()) convention of
+## leaving out the overall dispersion: a variance function of the mean alone
+## (except Bell's, which is complete) and a trivial dispersion model
+pearson_unscaled <- function(object) {
+    fam <- family(object)
+    identical(names(formals(fam$variance)), "mu") && fam$family != "bell" &&
+        trivialDisp(object)
+}
+
 noZI <- function(object) {
   formComp(object, "ziformula", ~0)
 }
@@ -1198,10 +1207,6 @@ residuals.glmmTMB <- function(object, type=c("response", "pearson", "working", "
                                  shape = family_params(object), size = wts,
                                  cutpoints = getParList(object)$psi,
                                  eta = predict(object, type = "link", re.form = re.form))
-             ## variance functions taking only mu are scaled by the dispersion
-             ##  (except Bell's, which is complete)
-             scaled_var <- identical(names(formals(fam$variance)), "mu") &&
-               fam$family != "bell"
              if (!noZI(object)) {
                ## if Y = [X * B], B ~ Bernoulli(1 - zprob), then:
                ##   Var[Y] = Var[X] * E[B^2] + E[X]^2 * Var[B]
@@ -1218,7 +1223,7 @@ residuals.glmmTMB <- function(object, type=c("response", "pearson", "working", "
                 }
                vv <- vv * (1 - zprob) + mu^2 * zprob * (1 - zprob)
              } ## noZI
-             if (scaled_var && trivialDisp(object)) {
+             if (pearson_unscaled(object)) {
                ## handle convention that Pearson residuals (in base-R lm()/glm())
                ## are NOT scaled by the overall dispersion factor;
                ## applied to the complete variance (after zero-inflation)
