@@ -121,6 +121,46 @@ test_that("beta", {
 
  })
 
+test_that("beta loglog link", {
+    ## loglog(mu) = -cloglog(1 - mu): a loglog fit to y is the cloglog fit
+    ## to 1 - y with the conditional coefficients negated
+    set.seed(1331)
+    dd <- data.frame(x = rnorm(300))
+    mu <- exp(-exp(-(0.3 + 0.5 * dd$x)))
+    dd$y <- rbeta(300, shape1 = mu * 10, shape2 = (1 - mu) * 10)
+    m_ll <- glmmTMB(y ~ x, family = beta_family(link = "loglog"), data = dd)
+    m_cll <- glmmTMB(1 - y ~ x, family = beta_family(link = "cloglog"),
+                     data = dd)
+    expect_identical(family(m_ll)$link, "loglog")
+    expect_equal(fixef(m_ll)$cond, -fixef(m_cll)$cond, tolerance = 1e-6)
+    expect_equal(fixef(m_ll)$disp, fixef(m_cll)$disp, tolerance = 1e-6)
+    expect_equal(c(logLik(m_ll)), c(logLik(m_cll)), tolerance = 1e-6)
+    eta <- predict(m_ll, type = "link")
+    expect_equal(predict(m_ll, type = "response"), exp(-exp(-eta)),
+                 tolerance = 1e-10)
+    if (requireNamespace("emmeans", quietly = TRUE)) {
+        em <- summary(emmeans::emmeans(m_ll, ~ x, at = list(x = c(-1, 1))))
+        em_resp <- summary(emmeans::emmeans(m_ll, ~ x, at = list(x = c(-1, 1)),
+                                            type = "response"))
+        expect_equal(em_resp$response, exp(-exp(-em$emmean)),
+                     tolerance = 1e-8)
+    }
+    ## model shape from GH #1331
+    set.seed(1332)
+    d1331 <- expand.grid(time = 0:4, treatment = c("a", "b"),
+                         subject = factor(1:20))
+    d1331$subject <- factor(paste(d1331$subject, d1331$treatment))
+    u <- rnorm(nlevels(d1331$subject), sd = 0.3)[d1331$subject]
+    mu1331 <- exp(-exp(-(0.2 + 0.1 * d1331$time +
+                         0.4 * (d1331$treatment == "b") + u)))
+    d1331$y <- rbeta(nrow(d1331), mu1331 * 15, (1 - mu1331) * 15)
+    expect_no_warning(
+        m1331 <- glmmTMB(y ~ time + treatment + (1 | subject),
+                         family = beta_family(link = "loglog"),
+                         data = d1331))
+    expect_true(all(is.finite(fixef(m1331)$cond)))
+})
+
 test_that("nbinom", {
     skip_on_cran()
     nobs <- 200; phi <- 0.1

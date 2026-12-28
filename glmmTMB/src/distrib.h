@@ -199,6 +199,7 @@ namespace glmmtmb{
     /* See 'R-API: entry points to C-code' (Writing R-extensions) */
     double Rf_logspace_sub (double logx, double logy);
     void   Rf_pnorm_both(double x, double *cum, double *ccum, int i_tail, int log_p);
+    double Rf_pcauchy(double x, double location, double scale, int lower_tail, int log_p);
   }
   /* y(x) = logit_invcloglog(x) := log( exp(exp(x)) - 1 ) = logspace_sub( exp(x), 0 )
 
@@ -258,6 +259,42 @@ namespace glmmtmb{
     CppAD::vector<Type> tx(1);
     tx[0] = x;
     return logit_pnorm(tx)[0];
+  }
+
+  /* y(x) = logit_pcauchy(x) := logit( pcauchy(x) ) =
+     pcauchy(x, lower.tail=TRUE,  log.p=TRUE) -
+     pcauchy(x, lower.tail=FALSE, log.p=TRUE)
+
+     y'(x) = dcauchy(x) * ( (1+exp(y)) + (1+exp(-y)) )
+
+  */
+  double logit_pcauchy(double x) {
+    return Rf_pcauchy(x, 0., 1., 1 /* lower */, 1 /* log_p */) -
+      Rf_pcauchy(x, 0., 1., 0 /* upper */, 1 /* log_p */);
+  }
+  TMB_ATOMIC_VECTOR_FUNCTION(
+                             // ATOMIC_NAME
+                             logit_pcauchy
+                             ,
+                             // OUTPUT_DIM
+                             1,
+                             // ATOMIC_DOUBLE
+                             ty[0] = logit_pcauchy(tx[0])
+                             ,
+                             // ATOMIC_REVERSE
+                             Type zero = 0;
+                             Type one = 1;
+                             Type tmp1 = logspace_add(zero, ty[0]);
+                             Type tmp2 = logspace_add(zero, -ty[0]);
+                             Type tmp3 = logspace_add(tmp1, tmp2);
+                             Type logdens = -log(Type(M_PI)) - log(one + tx[0] * tx[0]);
+                             px[0] = exp( logdens + tmp3 ) * py[0];
+                             )
+  template<class Type>
+  Type logit_pcauchy(Type x) {
+    CppAD::vector<Type> tx(1);
+    tx[0] = x;
+    return logit_pcauchy(tx)[0];
   }
 
   /* Calculate variance in compois family using

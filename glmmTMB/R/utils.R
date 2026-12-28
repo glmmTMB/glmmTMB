@@ -161,7 +161,9 @@ hasRandom <- function(x) {
 ##' @param include_nonest include mapped parameter indices for non-estimated (mapped or rank-deficient/dropped) parameters?
 ##' @noRd
 getParms <- function(parm=NULL, object, full=FALSE, include_nonest = FALSE) {
-    vv <- vcov(object, full=TRUE, include_nonest = include_nonest)
+    ## only the names are used
+    vv <- vcov(object, full=TRUE, include_nonest = include_nonest,
+               fixef_vcov_fallback = "none")
     sds <- sqrt(diag(vv))
     pnames <- names(sds) <- rownames(vv)       ## parameter names (user-facing)
     ee <- object$obj$env
@@ -543,7 +545,7 @@ up2date <- function(oldfit, update_gauss_disp = FALSE) {
 
   }
 
-  for (t in c("condReStruc", "ziRestruc", "dispRestruc")) {
+  for (t in c("condReStruc", "ziReStruc", "dispReStruc")) {
       for (i in seq_along(oldfit$modelInfo$reStruc[[t]])) {
           oldfit$modelInfo$reStruc[[t]][[i]]$simCode <- .valid_simcode[["random"]]
       }
@@ -1285,4 +1287,15 @@ whichNotRandom <- function(namevec, include_beta = FALSE) {
 #' retrieve current value of TMB autopar setting
 get_autopar <- function() {
     attr(TMB::openmp(DLL = "glmmTMB"), "autopar")
+}
+
+## number of leading log-SD elements in a random-effects term's theta vector:
+## one per term (heterogeneous variance), one in total (homogeneous variance),
+## or none ('cor', whose variances are fixed at 1). Not meaningful for 'rr'.
+covstruct_n_sd <- function(struc, blksize) {
+    switch(struc,
+           homdiag = , homcs = , homtoep = ,
+           ar1 = , ou = , exp = , gau = , mat = 1L,
+           cor = 0L,
+           as.integer(blksize))
 }

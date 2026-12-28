@@ -18,35 +18,40 @@ all:
 	make install
 	make pdf
 
+## extract enum entries ("  name_TYPE = number") from the C++ code, dropping
+## the _TYPE suffix; anchored so that other code using the names, such as
+## "if (family == ordbeta_family && ...", doesn't match
+enum_entries = grep -E "^[[:space:]]*[[:alnum:]_]+_$(1)[[:space:]]*=[[:space:]]*[0-9]" $(PACKAGE)/src/glmmTMB.cpp | sed s/_$(1)//g
+
 enum-update:: $(PACKAGE)/R/enum.R
 $(PACKAGE)/R/enum.R: $(PACKAGE)/src/glmmTMB.cpp
 	echo '## Auto generated - do not edit by hand' > $@
 	echo ".valid_link <- c(" >> $@
-	grep "_link[ ]*=" $(PACKAGE)/src/glmmTMB.cpp | sed s/_link//g >> $@
+	$(call enum_entries,link) >> $@
 	echo ")" >> $@
 
 	echo ".valid_family <- c(" >> $@
-	grep _family.*= $(PACKAGE)/src/glmmTMB.cpp | sed s/_family//g >> $@
+	$(call enum_entries,family) >> $@
 	echo ")" >> $@
 
 	echo ".valid_covstruct <- c(" >> $@
-	grep "_covstruct *=" $(PACKAGE)/src/glmmTMB.cpp | sed s/_covstruct//g >> $@
+	$(call enum_entries,covstruct) >> $@
 	echo ")" >> $@
 
 	echo ".valid_zipredictcode <- c(" >> $@
-	grep _zipredictcode.*= $(PACKAGE)/src/glmmTMB.cpp | sed s/_zipredictcode//g >> $@
+	$(call enum_entries,zipredictcode) >> $@
 	echo ")" >> $@
 
 	echo ".valid_simcode <- c(" >> $@
-	grep _simcode.*= $(PACKAGE)/src/glmmTMB.cpp | sed s/_simcode//g >> $@
+	$(call enum_entries,simcode) >> $@
 	echo ")" >> $@
 
 	echo ".valid_prior <- c(" >> $@
-	grep _prior.*= $(PACKAGE)/src/glmmTMB.cpp | sed s/_prior//g >> $@
+	$(call enum_entries,prior) >> $@
 	echo ")" >> $@
 
 	echo ".valid_vprior <- c(" >> $@
-	grep "_vprior *=" $(PACKAGE)/src/glmmTMB.cpp | sed s/_vprior//g >> $@
+	$(call enum_entries,vprior) >> $@
 	echo ")" >> $@
 
 

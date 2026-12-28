@@ -24,8 +24,36 @@
       (GH #1065, Kasper Kristensen)
     }
   }
+      \item new covariance structure \code{cor} (unstructured correlation
+      matrix with all variances fixed at 1), e.g. for repeated binary
+      outcomes where only the correlations are identifiable
+      (GH #1356, Staffan Betner)
+      \item \code{ordinal()} now accepts the \code{"loglog"} and
+      \code{"cauchit"} links, in addition to \code{"logit"},
+      \code{"probit"} and \code{"cloglog"}; \code{ordinal::clm} offers
+      all five. Fits agree with \code{ordinal::clm}, and for
+      \code{"loglog"} also with \code{MASS::polr(method = "loglog")}.
+      The probability modes of \code{emmeans()} work with both links
+      \item \code{beta_family()} now accepts \code{link = "loglog"},
+      where \eqn{\mu = \exp(-\exp(-\eta))}, also on the RTMB back end;
+      \code{emmeans(., type = "response")} back-transforms through it.
+      Base R's \code{binomial()} does not accept
+      \code{link = "loglog"} (GH #1331)
+    } % itemize
+  } % new features
   \subsection{USER-VISIBLE CHANGES}{
     \itemize{
+      \item When the covariance matrix of the fixed-effect parameters
+      contains \code{NA}/\code{NaN} values (e.g. because a random-effects
+      variance is estimated as nearly zero), \code{vcov()} and the
+      methods that use it (\code{summary()}, Wald \code{confint()}, ...)
+      now fall back to the covariance matrix conditional on the
+      estimated covariance parameters, with a warning; previously the
+      standard errors were \code{NaN}. The new argument
+      \code{fixef_vcov_fallback} of \code{glmmTMBControl()} and
+      \code{vcov()} turns off the warning (\code{"auto"}) or the
+      fallback (\code{"none"}). Sandwich estimators, finite-sample
+      degrees of freedom and standard errors of predictions are unchanged
       \item For \code{ordbeta}, simulation now matches the fitted endpoint
       probabilities in TMB and RTMB. \code{type="response"} returns the full
       mean and its standard error includes cutoff uncertainty;
@@ -77,7 +105,8 @@
       \code{ordinal} family (the response residual is on the
       category-index scale, so the GLM working residual is not defined)
       \item \code{ordinal()} now gives an error for links other than
-      \code{"logit"}, \code{"probit"} and \code{"cloglog"}
+      \code{"logit"}, \code{"probit"}, \code{"cloglog"}, \code{"loglog"}
+      and \code{"cauchit"}
       \item an \code{ordinal} response with an empty category (integer
       codes) or an unused factor level now gives a warning that names it;
       a character or logical response now gives an error that names the
@@ -108,10 +137,46 @@
   } % user-visible changes
   \subsection{BUG FIXES}{
     \itemize{
+      \item \code{residuals(., type = "dunn-smyth")} now uses the CDF of
+      the zero-inflated distribution for models with zero-inflation;
+      previously it used the distribution without zero-inflation,
+      evaluated at the overall mean. Residuals of zero-inflated models
+      change (GH #1390)
+      \item \code{model.frame()} no longer contains a duplicate
+      \code{(offset)} column when the \code{offset} argument is used,
+      so \code{model.offset(model.frame(fit))} no longer returns twice
+      the offset (GH #1388)
+      \item \code{skewnormal} fits starting with a free shape parameter at
+      zero now compare negative and positive perturbations of the symmetric
+      fit and optimize once from the better starting value. This avoids
+      stopping at the stationary zero-shape solution for skewed data
+      (GH #1375), adding one optimizer run. Nonzero shape starts and fixed
+      shape parameters are unchanged.
+      \item \code{VarCorr()} prints the estimated correlation for
+      \code{cs()} and \code{homcs()} random effects when
+      \code{full_cor = FALSE} (GH #1297).
       \item Pearson and deviance residuals of models with \code{weights}
       and \code{na.action = na.exclude} were misaligned with the weights
       after the first omitted observation (with a recycling warning)
       (GH #1384)
+      \item \code{anova()} with \code{ddf} specified no longer gives the
+      spurious warning "object length is not a multiple of subscript
+      length" when it names the models
+      \item Priors on random-effect standard deviations (\code{ranef_sd})
+      for homogeneous-variance structures other than \code{homdiag}
+      (e.g. \code{ar1}, \code{homcs}, \code{homtoep}) were applied to
+      the wrong elements of \code{theta}
+      \item \code{ranef_sd} and \code{ranef_cor} priors with a blank or
+      missing \code{coef} now apply only to the standard-deviation (or
+      correlation) parameters of each random-effects term; previously
+      they applied to all elements of \code{theta}
+      \item Priors whose \code{coef} names a random-effects term other
+      than the first were shifted one element to the left in
+      \code{theta}
+      \item \code{binomial(link = "cauchit")} and
+      \code{beta_family(link = "cauchit")} models stopped with
+      \dQuote{negative log-likelihood is NaN at starting parameter
+      values}; they now fit, on both the TMB and RTMB back ends
       \item \code{fixef_disp} priors with named or blank \code{coef} now match
       dispersion fixed-effect parameters (previously \code{compsyn} mapped
       \code{disp} to \code{"d"} rather than \code{"disp"}, causing named

@@ -19,7 +19,8 @@ glmmTMBControl(
   conv_check = c("warning", "skip"),
   full_cor = TRUE,
   drop_unused_levels = TRUE,
-  use_rtmb = NULL
+  use_rtmb = NULL,
+  fixef_vcov_fallback = c("warning", "auto", "none")
 )
 }
 \arguments{
@@ -77,6 +78,8 @@ To trace OpenMP settings, use \code{options(glmmTMB_openmp_debug = TRUE)}.}
 \item{drop_unused_levels}{drop unused levels in grouping variables?}
 
 \item{use_rtmb}{override the global \code{\link{useRTMB}} setting for this fit only? \code{NULL} leaves the current setting unchanged; \code{TRUE} uses the RTMB backend for this fit and then restores the previous setting; \code{FALSE} similarly uses the TMB backend for this fit and then restores the previous setting.}
+
+\item{fixef_vcov_fallback}{what to do when the covariance matrix of the fixed-effect parameters contains \code{NA}/\code{NaN} values, which can happen when a random-effects variance is estimated as (nearly) zero. \code{"warning"} and \code{"auto"} both fall back to the covariance matrix of the fixed effects conditional on the estimated covariance parameters (but not on the random effects), i.e. treating the covariance parameters as known; \code{"warning"} also gives a warning. \code{"none"} leaves the \code{NA} values. The fallback ignores uncertainty in the covariance parameters, so standard errors may be too small. It is used by \code{\link{vcov.glmmTMB}} and methods that depend on it (\code{summary}, Wald confidence intervals, etc.), but not for sandwich estimators, finite-sample degrees of freedom, or standard errors of predictions.}
 }
 \description{
 Control parameters for glmmTMB optimization

@@ -209,6 +209,35 @@ test_that("binomial: cloglog link", {
   )
 })
 
+test_that("binomial: cauchit link", {
+  local_useRTMB(TRUE)
+  m_rtmb <- glmmTMB(
+    y ~ x,
+    family = binomial(link = "cauchit"),
+    data = binom_dat,
+    se = FALSE
+  )
+
+  glmmTMB::useRTMB(FALSE)
+  m_tmb <- glmmTMB(
+    y ~ x,
+    family = binomial(link = "cauchit"),
+    data = binom_dat,
+    se = FALSE
+  )
+
+  expect_equal(
+    as.numeric(logLik(m_rtmb)),
+    as.numeric(logLik(m_tmb)),
+    tolerance = 1e-6
+  )
+  expect_equal(
+    fixef(m_rtmb)$cond,
+    fixef(m_tmb)$cond,
+    tolerance = tol_fixef
+  )
+})
+
 test_that("binomial: zero-inflation fixed effects", {
   local_useRTMB(TRUE)
   m_rtmb <- glmmTMB(

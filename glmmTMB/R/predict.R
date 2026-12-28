@@ -296,7 +296,7 @@ predict.glmmTMB <- function(object,
 
     ## need to 'fix' call to proper model.frame call whether or not
     ## we have new data, because ... (??)
-    m <- match(c("subset", "weights", "offset", "na.action"),
+    m <- match(c("subset", "weights", "na.action"),
                names(mf), 0L)
     mf <- mf[c(1L, m)]
 
@@ -367,7 +367,12 @@ predict.glmmTMB <- function(object,
                    dimnames=list(new_levels,colnames(c1))))
     }
 
-    augFr <- rbind(object$frame, newFr)
+    ## drop '(offset)' column (present in frames of fits made with
+    ##  older versions using the offset= argument)
+    oldFr <- object$frame
+    oldFr[["(offset)"]] <- NULL
+    newFr[["(offset)"]] <- NULL
+    augFr <- rbind(oldFr, newFr)
     facs <- which(vapply(augFr, is.factor, FUN.VALUE = logical(1)))
     ##  I believe all the machinery here is for resolving
     ##    https://github.com/glmmTMB/glmmTMB/issues/439

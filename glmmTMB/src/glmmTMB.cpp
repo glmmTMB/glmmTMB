@@ -90,7 +90,9 @@ enum valid_link {
   cloglog_link             = 4,
   identity_link            = 5,
   sqrt_link                = 6,
-  lambertW_link            = 7
+  lambertW_link            = 7,
+  cauchit_link             = 8,
+  loglog_link              = 9
 };
 
 enum valid_covStruct {
@@ -111,7 +113,8 @@ enum valid_covStruct {
   hetar1_covstruct = 12,
   homcs_covstruct = 13,
   homtoep_covstruct = 14,
-  equalto_covstruct = 15
+  equalto_covstruct = 15,
+  cor_covstruct = 16
 };
 
 // should probably be named just 'predictCode';
@@ -187,6 +190,12 @@ Type inverse_linkfun(Type eta, int link) {
     // for Bell distribution: mean = theta*exp(theta), theta 
     ans = exp(eta)*exp(exp(eta));
     break;
+  case cauchit_link:
+    ans = Type(0.5) + atan(eta) / Type(M_PI);
+    break;
+  case loglog_link:
+    ans = exp(-exp(-eta));
+    break;
 
     // TODO: Implement remaining links
   default:
@@ -220,6 +229,12 @@ Type linkfun(Type mu, int link) {
   case sqrt_link:
     ans = sqrt(mu);
     break;
+  case cauchit_link:
+    ans = tan(Type(M_PI) * (mu - Type(0.5)));
+    break;
+  case loglog_link:
+    ans = -log(-log(mu));
+    break;
     // TODO: Implement remaining links
   default:
     error("Link not implemented!");
@@ -241,6 +256,13 @@ Type logit_inverse_linkfun(Type eta, int link) {
     break;
   case cloglog_link:
     ans = glmmtmb::logit_invcloglog(eta);
+    break;
+  case cauchit_link:
+    ans = glmmtmb::logit_pcauchy(eta);
+    break;
+  case loglog_link:
+    // F(eta) = 1 - cloglog^{-1}(-eta), so logit F(eta) = -logit_invcloglog(-eta)
+    ans = -glmmtmb::logit_invcloglog(-eta);
     break;
   default:
     ans = logit( inverse_linkfun(eta, link) );
@@ -452,7 +474,34 @@ Type termwise_nll(array<Type> &U, vector<Type> theta, per_term_info<Type>& term,
 
     // FIXME: DRY/make this into a function or macro
     SET_COR;
-    
+
+    term.sd = sd;             // For report
+  }
+  else if (term.blockCode == cor_covstruct){
+    // case: cor_covstruct (unstructured correlation, unit variances)
+    int n = term.blockSize;
+    vector<Type> sd(n);
+    sd.fill(Type(1));
+    density::UNSTRUCTURED_CORR_t<Type> nldens(theta);
+    for(int i = 0; i < term.blockReps; i++){
+      ans += nldens(U.col(i));
+      if (do_simulate) {
+        switch(term.simCode) {
+        case fix_simcode:
+          break;
+        case zero_simcode:
+          for (int j=0; j < U.rows(); j++) {
+            U(j,i) = Type(0);
+          };
+          break;
+        case random_simcode:
+          U.col(i) = nldens.simulate();
+          break;
+        default: error ("unknown simcode");
+        } // simcode
+      }
+    }
+    SET_COR;
     term.sd = sd;             // For report
   }
   else if (term.blockCode == cs_covstruct || term.blockCode == homcs_covstruct) {
@@ -485,7 +534,12 @@ Type termwise_nll(array<Type> &U, vector<Type> theta, per_term_info<Type>& term,
         U.col(i) = sd * nldens.simulate();
       }
     }
-    SET_COR;
+    if (term.fullCor == 1) {
+      term.corr = nldens.cov();
+    } else {
+      term.corr.resize(1,1);
+      term.corr(0,0) = n > 1 ? rho : Type(NAN);
+    }
     term.sd = sd;             // For report
   }
   else if (term.blockCode == toep_covstruct || term.blockCode == homtoep_covstruct) {

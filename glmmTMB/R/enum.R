@@ -7,7 +7,9 @@
   cloglog             = 4,
   identity            = 5,
   sqrt                = 6,
-  lambertW            = 7
+  lambertW            = 7,
+  cauchit             = 8,
+  loglog              = 9
 )
 .valid_family <- c(
   gaussian = 0,
@@ -51,7 +53,8 @@
   hetar1 = 12,
   homcs = 13,
   homtoep = 14,
-  equalto = 15
+  equalto = 15,
+  cor = 16
 )
 .valid_zipredictcode <- c(
   corrected = 0,

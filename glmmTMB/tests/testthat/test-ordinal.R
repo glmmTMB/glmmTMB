@@ -177,6 +177,41 @@ test_that("ordinal cloglog link matches ordinal::clm", {
     expect_equal(c(logLik(fit_ord_c)), c(logLik(fit_clm)), tolerance = 1e-5)
 })
 
+test_that("ordinal cauchit and loglog links match ordinal::clm", {
+    skip_if_not_installed("ordinal")
+    for (lnk in c("cauchit", "loglog")) {
+        fit_clm <- ordinal::clm(Sat ~ Infl + Type + Cont, weights = Freq,
+                                data = housing, link = lnk)
+        fit_lnk <- update(fit_ord, family = ordinal(link = lnk))
+        expect_equal(unname(fixef(fit_lnk)$cond[-1]), unname(fit_clm$beta),
+                     tolerance = 1e-3)
+        expect_equal(unname(family_params(fit_lnk)), unname(fit_clm$alpha),
+                     tolerance = 1e-3)
+        expect_equal(c(logLik(fit_lnk)), c(logLik(fit_clm)), tolerance = 1e-5)
+    }
+})
+
+test_that("ordinal loglog link matches MASS::polr", {
+    fit_polr_ll <- MASS::polr(Sat ~ Infl + Type + Cont, weights = Freq,
+                              data = housing, method = "loglog")
+    fit_ord_ll <- update(fit_ord, family = ordinal(link = "loglog"))
+    expect_equal(unname(fixef(fit_ord_ll)$cond[-1]),
+                 unname(coef(fit_polr_ll)),
+                 tolerance = 1e-3)
+    expect_equal(c(logLik(fit_ord_ll)), c(logLik(fit_polr_ll)),
+                 tolerance = 1e-5)
+})
+
+test_that("ordinal cauchit probabilities follow pcauchy", {
+    fit_ord_ca <- update(fit_ord, family = ordinal(link = "cauchit"))
+    pr <- predict(fit_ord_ca, type = "probs")
+    eta <- predict(fit_ord_ca, type = "link")
+    theta <- family_params(fit_ord_ca)
+    cum <- t(apply(pr, 1, cumsum))[, seq_along(theta)]
+    expect_equal(unname(cum), unname(pcauchy(outer(eta, theta, function(e, t) t - e))),
+                 tolerance = 1e-8)
+})
+
 test_that("ordinal random slope matches ordinal::clmm", {
     skip_if_not_installed("ordinal")
     set.seed(101)
@@ -214,6 +249,22 @@ test_that("ordinal numerical robustness at extreme parameters", {
         p0[names(p0) == "beta"] <- 8
         expect_true(is.finite(ff$fn(p0)))
         expect_false(anyNA(ff$gr(p0)))
+    }
+    ## cauchit/loglog: finite objective and gradient at eta = +/-30,
+    ## with every category of a four-level response observed there
+    dd2 <- data.frame(x = rep(c(-1, 1), each = 8),
+                      y = ordered(rep(rep(1:4, each = 2), 2), levels = 1:4))
+    for (lnk in c("cauchit", "loglog")) {
+        obj <- glmmTMB(y ~ x, data = dd2, family = ordinal(link = lnk),
+                       doFit = FALSE)
+        ff <- fitTMB(obj, doOptim = FALSE)
+        for (b in c(30, -30)) {
+            p0 <- ff$par
+            p0[names(p0) == "beta"] <- b
+            expect_true(is.finite(ff$fn(p0)))
+            expect_false(anyNA(ff$gr(p0)))
+            expect_true(all(is.finite(ff$gr(p0))))
+        }
     }
     ## threshold transform exact under dominating category weights
     f4 <- glmmTMB(y ~ x, data = dd, family = ordinal(),
@@ -312,8 +363,13 @@ test_that("ordinal simulate_new", {
 })
 
 test_that("ordinal links", {
-    for (link in list("cauchit", "identity", "log", make.link("cauchit"))) {
-        expect_error(ordinal(link = link), "logit, probit, cloglog")
+    for (link in c("logit", "probit", "cloglog", "loglog", "cauchit")) {
+        expect_identical(ordinal(link = link)$link, link)
+    }
+    expect_identical(ordinal(link = make.link("cauchit"))$link, "cauchit")
+    for (link in list("identity", "log", make.link("log"))) {
+        expect_error(ordinal(link = link),
+                     "logit, probit, cloglog, loglog, cauchit")
     }
 })
 
@@ -391,6 +447,15 @@ test_that("ordinal emmeans modes match ordinal::clm", {
                   list(~ temp, "mean.class"))
     for (cs in cases) cmp_clm(m_tmb, m_clm, cs[[1]], cs[[2]])
     cmp_clm(m_tmb_p, m_clm_p, ~ cut | temp, "cum.prob")
+    ## loglog is not a stats::make.link() name, cauchit is
+    for (lnk in c("loglog", "cauchit")) {
+        m_tmb_l <- glmmTMB(rating ~ temp + contact,
+                           family = ordinal(link = lnk), data = wine)
+        m_clm_l <- ordinal::clm(rating ~ temp + contact, data = wine,
+                                link = lnk)
+        cmp_clm(m_tmb_l, m_clm_l, ~ cut | temp, "cum.prob")
+        cmp_clm(m_tmb_l, m_clm_l, ~ temp, "mean.class")
+    }
     ## default mode is latent, on which type = "response" is a no-op
     s_def <- summary(emmeans::emmeans(m_tmb, ~ temp))
     s_lat <- summary(emmeans::emmeans(m_tmb, ~ temp, mode = "latent"))

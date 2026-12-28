@@ -104,3 +104,25 @@ test_that("offset works with attributes", {
   expect_equal(unname(fixef(m2)$cond),
                c(101.0121, 1.999318), tol = 1e-4)
 })
+
+## GH #1388: offset= argument should not add a second offset column
+test_that("offset argument does not double count in model frame", {
+  skip_on_cran()
+  set.seed(1)
+  d <- data.frame(g = factor(rep(1:30, each = 10)), x = rnorm(300),
+                  expo = exp(rnorm(300)))
+  d$y <- rpois(300, d$expo * exp(0.2 + 0.3 * d$x + rnorm(30)[d$g]))
+  m_arg  <- glmmTMB(y ~ x + (1 | g), offset = log(expo),
+                    family = poisson, data = d)
+  m_form <- glmmTMB(y ~ x + (1 | g) + offset(log(expo)),
+                    family = poisson, data = d)
+  expect_false("(offset)" %in% names(model.frame(m_arg)))
+  expect_equal(model.offset(model.frame(m_arg)), log(d$expo))
+  expect_equal(model.offset(model.frame(m_arg)),
+               model.offset(model.frame(m_form)))
+  nd <- d[1:5, ]
+  expect_equal(predict(m_arg, newdata = nd), predict(m_form, newdata = nd),
+               tolerance = 1e-6)
+  expect_equal(predict(m_arg, newdata = nd), predict(m_arg)[1:5],
+               tolerance = 1e-6)
+})

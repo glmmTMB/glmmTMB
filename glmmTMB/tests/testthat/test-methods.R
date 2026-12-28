@@ -130,6 +130,17 @@ test_that("anova", {
       expect_equal(aa$AIC,c(1785.48,1763.94),tol=1e-4)
 })
 
+test_that("anova() names the models when 'ddf' is given, without a warning", {
+    r0 <- glmmTMB(Reaction ~ 1 + (1 | Subject), sleepstudy, REML = TRUE)
+    r1 <- glmmTMB(Reaction ~ Days + (1 | Subject), sleepstudy, REML = TRUE)
+    r2 <- glmmTMB(Reaction ~ Days + I(Days^2) + (1 | Subject), sleepstudy, REML = TRUE)
+    expect_no_warning(a <- anova(r0, r1, ddf = "kenward-roger"))
+    expect_identical(rownames(a), c("r0", "r1"))
+    ## 'ddf' before the models, and three models
+    expect_no_warning(a <- anova(ddf = "satterthwaite", r0, r1, r2))
+    expect_identical(rownames(a), c("r0", "r1", "r2"))
+})
+
 
 test_that("anova ML/REML checks", {
     skip_on_cran()
@@ -904,6 +915,40 @@ test_that("dunn-smyth residuals: binomial with n > 1 trials", {
     expect_true(abs(sd(r) - 1) < 0.1)
 })
 
+test_that("dunn-smyth residuals: zero-inflation", {
+    skip_on_cran()
+    ## GH #1390: the CDF of the zero-inflated distribution is needed
+    set.seed(101)
+    n <- 1000
+    zi_dat <- data.frame(x = rnorm(n))
+    not_zi <- rbinom(n, size = 1, prob = 0.6)
+    mu <- exp(1 + 0.3 * zi_dat$x)
+    zi_dat$y_pois <- not_zi * rpois(n, mu)
+    zi_dat$y_nb <- not_zi * rnbinom(n, mu = mu, size = 2)
+    zi_dat$k <- not_zi * rbinom(n, size = 10, prob = plogis(0.4 * zi_dat$x))
+
+    m_pois <- glmmTMB(y_pois ~ x, ziformula = ~1, family = poisson, data = zi_dat)
+    m_nb <- glmmTMB(y_nb ~ x, ziformula = ~1, family = nbinom2, data = zi_dat)
+    m_bin <- glmmTMB(cbind(k, 10 - k) ~ x, ziformula = ~1, family = binomial,
+                     data = zi_dat)
+
+    ## P(Y <= y) computed by hand
+    p <- predict(m_pois, type = "zprob")
+    lambda <- predict(m_pois, type = "conditional")
+    cdf <- function(y) ifelse(y < 0, 0, p + (1 - p) * ppois(y, lambda))
+    set.seed(7)
+    u <- runif(n, cdf(zi_dat$y_pois - 1), cdf(zi_dat$y_pois))
+    set.seed(7)
+    expect_equal(residuals(m_pois, type = "dunn-smyth"), qnorm(u))
+
+    for (m in list(m_pois, m_nb, m_bin)) {
+        set.seed(7)
+        r <- residuals(m, type = "dunn-smyth")
+        expect_true(abs(mean(r)) < 0.1)
+        expect_true(abs(sd(r) - 1) < 0.1)
+    }
+})
+
 test_that("profiling with mapped parameters", {
     data("sleepstudy", package = "lme4")
     m1 <- glmmTMB(Reaction ~ Days,
@@ -1242,4 +1287,20 @@ test_that("isGLMM", {
   expect_false(isGLMM(fm1))
   fm0 <- update(fm_noRE, family = gaussian(link = "log"))
   expect_true(isGLMM(fm0))
+})
+
+test_that("residuals align weights with na.exclude (GH #1384)", {
+    dd <- transform(cbpp, prop = incidence/size)
+    dd$prop[c(3, 20)] <- NA
+    f_ex <- glmmTMB(prop ~ period, family = binomial, weights = size,
+                    data = dd, na.action = na.exclude)
+    f_om <- update(f_ex, na.action = na.omit)
+    for (type in c("pearson", "deviance")) {
+        r_ex <- expect_silent(residuals(f_ex, type = type))
+        expect_equal(length(r_ex), nrow(dd))
+        expect_true(all(is.na(r_ex[c(3, 20)])))
+        expect_equal(unname(r_ex[-c(3, 20)]),
+                     unname(residuals(f_om, type = type)),
+                     tolerance = 1e-6)
+    }
 })
