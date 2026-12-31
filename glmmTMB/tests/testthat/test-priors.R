@@ -207,6 +207,65 @@ test_that("blanket ranef_sd/ranef_cor priors select only SD/correlation elements
                            form = Reaction ~ Days + (1 | Subject)),
                  "no random-effects terms.*correlation")
 })
+
+test_that("ranef_zi_sd/ranef_zi_cor priors apply to the zi component (GH #1386)", {
+    ## thetazi: site (log-SD x 2, cor x 1), spp (log-SD x 1),
+    ##          spp (log-SD x 2, cor x 1)
+    zform <- ~ (DOY | site) + (1 | spp) + (DOP | spp)
+    get_obj <- function(pr, form = count ~ mined + (1 | site), zi = zform) {
+        fitTMB(glmmTMB(form, ziformula = zi, family = poisson,
+                       data = Salamanders, priors = pr, doFit = FALSE),
+               doOptim = FALSE)
+    }
+    thetazi <- c(-0.4, 0.2, 0.7, 0.5, -0.1, 0.3, -1.1)
+    theta <- -0.3
+    obj0 <- get_obj(NULL)
+    par <- obj0$par
+    par[names(par) == "theta"] <- theta
+    par[names(par) == "thetazi"] <- thetazi
+    nll0 <- obj0$fn(par)
+
+    ## priors don't depend on the random effects, so the log-prior is exactly
+    ## the difference between the objective functions at the same parameters
+    logprior <- function(pr) c(nll0 - get_obj(pr)$fn(par))
+    ## reference values: gamma(mean, shape) is on the SD scale;
+    ## for a 2x2 correlation matrix, lkj(eta) is (1-rho^2)^(eta-1) (unnormalized)
+    lgam <- function(logsd, mean, shape) {
+        sum(dgamma(exp(logsd), shape = shape, scale = mean/shape, log = TRUE))
+    }
+    llkj <- function(th, eta) {
+        rho <- th/sqrt(1 + th^2)
+        sum((eta - 1)*log(1 - rho^2))
+    }
+    pri <- function(prior, class, coef = "") data.frame(prior, class, coef)
+
+    sd_els <- c(1, 2, 4, 5, 6)
+    cor_els <- c(3, 7)
+
+    ## blank coef: all zi terms
+    expect_equal(logprior(pri("gamma(2, 2.5)", "ranef_zi_sd")),
+                 lgam(thetazi[sd_els], 2, 2.5))
+    expect_equal(logprior(pri("lkj(3)", "ranef_zi_cor")),
+                 llkj(thetazi[cor_els], 3))
+
+    ## named coef: a single zi term
+    expect_equal(logprior(pri("gamma(2, 2.5)", "ranef_zi_sd", "DOP | spp")),
+                 lgam(thetazi[5:6], 2, 2.5))
+    expect_equal(logprior(pri("lkj(3)", "ranef_zi_cor", "DOP | spp")),
+                 llkj(thetazi[7], 3))
+
+    ## different priors on both components, with expanded rows in between
+    expect_equal(logprior(pri(c("gamma(2, 2.5)", "lkj(3)", "gamma(1, 4)"),
+                              c("ranef_zi_sd", "ranef_zi_cor", "ranef_sd"))),
+                 lgam(thetazi[sd_els], 2, 2.5) + llkj(thetazi[cor_els], 3) +
+                 lgam(theta, 1, 4))
+
+    ## correlation parameters in the conditional model only
+    expect_error(get_obj(pri("lkj(3)", "ranef_zi_cor"),
+                         form = count ~ mined + (DOY | site), zi = ~ (1 | site)),
+                 "no random-effects terms in the zi model.*correlation")
+})
+
 test_that("fixef_disp priors with named and blank coef (GH #1372)", {
   data("sleepstudy", package = "lme4")
   f0 <- glmmTMB(Reaction ~ Days + (1 | Subject), data = sleepstudy)
