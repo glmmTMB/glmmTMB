@@ -35,7 +35,7 @@
 
 \item{cov.fit}{return the covariance matrix of the predicted values?}
 
-\item{re.form}{\code{NULL} to specify individual-level predictions; \code{~0} or \code{NA} to specify population-level predictions (i.e., setting all random effects to zero)}
+\item{re.form}{\code{NULL} to specify individual-level predictions; \code{~0} or \code{NA} to specify population-level predictions (i.e., setting all random effects in the conditional, zero-inflation, and dispersion models to zero)}
 
 \item{allow.new.levels}{allow previously unobserved levels in random-effects variables? see details.}
 

@@ -99,7 +99,7 @@ assertIdenticalModels <- function(data.tmb1, data.tmb0, allow.new.levels=FALSE) 
 ##' @param aggregate (optional factor vector) sum the elements with matching factor levels
 ##' @param do.bias.correct (logical) should aggregated predictions use Taylor expanded estimate of nonlinear contribution of random effects (see details)
 ##' @param bias.correct.control a list sent to TMB's function \code{sdreport()}. See documentation there.
-##' @param re.form \code{NULL} to specify individual-level predictions; \code{~0} or \code{NA} to specify population-level predictions (i.e., setting all random effects to zero)
+##' @param re.form \code{NULL} to specify individual-level predictions; \code{~0} or \code{NA} to specify population-level predictions (i.e., setting all random effects in the conditional, zero-inflation, and dispersion models to zero)
 ##' @param allow.new.levels allow previously unobserved levels in random-effects variables? see details.
 ##' @param \dots unused - for method compatibility
 ##' @param fast predict without expanding memory (default is TRUE if \code{newdata} and \code{newparams} are NULL and population-level prediction is not being done)
@@ -332,8 +332,10 @@ predict.glmmTMB <- function(object,
       if (pop_pred) {
         ## add missing components in newdata
         ## (placeholder only to avoid error in model frame construction:
-        ##  value shouldn't matter since all b values will be fixed to NA anyway ...)
-        req_vars <- all.vars(RHSForm(formula(object, reOnly = TRUE)))
+        ##  value shouldn't matter since the random-effects design matrices
+        ##  are zeroed for the new rows)
+        forms <- object$modelInfo$allForm[c("formula", "ziformula", "dispformula")]
+        req_vars <- unlist(lapply(forms, function(f) lapply(findbars(f), all.vars)))
         for (fnew in setdiff(req_vars, names(newdata))) {
           newdata[[fnew]] <- NA
         }
@@ -477,6 +479,18 @@ predict.glmmTMB <- function(object,
     assertIdenticalModels(TMBStruc$data.tmb,
                           object$obj$env$data, allow.new.levels)
 
+    ## Population-level prediction: zero the rows of the random-effects
+    ## design matrices for the prediction observations. 'b' must remain free:
+    ## under REML the fixed effects are integrated out along with 'b',
+    ## so fixing 'b' would change their estimates and standard errors.
+    if (pop_pred) {
+      for (nm in c("Z", "Zzi", "Zdisp")) {
+        Z <- TMBStruc$data.tmb[[nm]]
+        Z@x[(Z@i + 1L) %in% w] <- 0
+        TMBStruc$data.tmb[[nm]] <- Z
+      }
+    }
+
     ## Check that the necessary predictor variables are finite (not NA nor NaN)
     if (se.fit) {
       with(TMBStruc$data.tmb, if(any(!is.finite(X)) |
@@ -498,17 +512,6 @@ predict.glmmTMB <- function(object,
           TMBStruc$parameters[[i]][mapind] <- full_pars[[i]][mapind]
         }
       }
-    }
-
-    if (pop_pred) {
-
-      ## use re.form, ll. 749ff of utils.R to decide which
-      ##  b values to set to zero.  OK to map _all_ values in this case
-      ##  (unless they're in newparams) ?
-      TMBStruc <- within(TMBStruc, {
-        parameters$b[] <- 0
-        mapArg$b <- factor(rep(NA,length(parameters$b)))
-      })
     }
 
     n_orig <- do.call(openmp, object$modelInfo$parallel)

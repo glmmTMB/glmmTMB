@@ -724,3 +724,29 @@ test_that("prediction covariance retains dimensions and excluded rows", {
                      ignore_attr = TRUE)
     }
 })
+
+test_that("population-level prediction with REML (GH #983)", {
+    data(sleepstudy, package = "lme4")
+    m <- glmmTMB(Reaction ~ Days + (Days | Subject), sleepstudy,
+                 dispformula = ~ (1 | Subject), REML = TRUE)
+    nd <- data.frame(Days = c(0, 5), Subject = NA)
+    X <- cbind(1, nd$Days)
+    p <- predict(m, newdata = nd, re.form = NA, se.fit = TRUE)
+    expect_equal(unname(p$fit), drop(X %*% fixef(m)$cond), tolerance = 1e-5)
+    expect_equal(unname(p$se.fit),
+                 sqrt(diag(X %*% vcov(m)$cond %*% t(X))), tolerance = 1e-5)
+    d <- predict(m, re.form = NA, type = "disp")
+    expect_equal(min(d), max(d))
+})
+
+test_that("population-level prediction omits zi random effects", {
+    data(Salamanders)
+    m <- glmmTMB(count ~ mined + (1 | spp), ziformula = ~ (1 | site),
+                 family = poisson, data = Salamanders)
+    z <- unname(predict(m, re.form = NA, type = "zlink"))
+    expect_equal(z, rep(unname(fixef(m)$zi), nrow(Salamanders)))
+    ## grouping variable used only in ziformula can be omitted
+    expect_equal(unname(predict(m, newdata = data.frame(mined = "no"),
+                                re.form = NA, type = "zlink")),
+                 z[1])
+})

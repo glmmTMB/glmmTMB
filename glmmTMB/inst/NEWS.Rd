@@ -26,6 +26,16 @@
   } % new features
   \subsection{USER-VISIBLE CHANGES}{
     \itemize{
+      \item Population-level prediction (\code{re.form = NA} or
+      \code{~0}) now omits random effects by zeroing the corresponding
+      rows of the random-effects design matrices, rather than by fixing
+      the random effects at zero. This changes two sets of results: for
+      models fitted with \code{REML = TRUE}, predictions and (especially)
+      standard errors were previously wrong; and random effects in
+      \code{ziformula} and \code{dispformula} are now omitted as well
+      as those in the conditional model. This also affects functions that
+      rely on such predictions, e.g. \code{residuals(., re.form = NA)}
+      and \code{emmeans()} (GH #983; suggested by Pascal Kueng)
       \item When the covariance matrix of the fixed-effect parameters
       contains \code{NA}/\code{NaN} values (e.g. because a random-effects
       variance is estimated as nearly zero), \code{vcov()} and the

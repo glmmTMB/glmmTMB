@@ -19,7 +19,7 @@
 
 \item{type}{(character) residual type}
 
-\item{re.form}{\code{NULL} to specify individual-level predictions; \code{~0} or \code{NA} to specify population-level predictions (i.e., setting all random effects to zero)}
+\item{re.form}{\code{NULL} to specify individual-level predictions; \code{~0} or \code{NA} to specify population-level predictions (i.e., setting all random effects in the conditional, zero-inflation, and dispersion models to zero)}
 
 \item{\dots}{for method compatibility (unused arguments will throw an error)}
 }
