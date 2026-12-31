@@ -341,7 +341,20 @@ predict.glmmTMB <- function(object,
         }
       }
       mf$data <- newdata
-      newFr <- eval.parent(mf)
+      newFr <- tryCatch(eval.parent(mf), error = function(e) {
+        ## name any variables that are neither in 'newdata' nor available
+        ## from the formula environment; otherwise report the original error
+        env <- environment(formula(object))
+        vars <- setdiff(all.vars(mf$formula), names(newdata))
+        found <- vapply(vars, function(v) {
+          exists(v, envir = env) && !is.function(get(v, envir = env))
+        }, logical(1))
+        if (!all(found)) {
+          stop("required variables missing from `newdata`: ",
+               paste(vars[!found], collapse = ", "), call. = FALSE)
+        }
+        stop(e)
+      })
     }
 
     omi <- object$modelInfo  ## shorthand ("**o**bject$**m**odel**I**nfo")

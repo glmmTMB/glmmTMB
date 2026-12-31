@@ -36,6 +36,11 @@
       as those in the conditional model. This also affects functions that
       rely on such predictions, e.g. \code{residuals(., re.form = NA)}
       and \code{emmeans()} (GH #983; suggested by Pascal Kueng)
+      \item With \code{re.form = NA} or \code{~0}, \code{predict()} now
+      throws an error if \code{newdata} lacks a fixed-effect variable of
+      the conditional model; previously it returned \code{NA}.
+      The error message for variables missing from \code{newdata} now
+      names them
       \item When the covariance matrix of the fixed-effect parameters
       contains \code{NA}/\code{NaN} values (e.g. because a random-effects
       variance is estimated as nearly zero), \code{vcov()} and the

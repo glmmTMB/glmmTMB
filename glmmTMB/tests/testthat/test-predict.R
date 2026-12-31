@@ -750,3 +750,13 @@ test_that("population-level prediction omits zi random effects", {
                                 re.form = NA, type = "zlink")),
                  z[1])
 })
+
+test_that("informative error for variables missing from newdata", {
+    data(sleepstudy, package = "lme4")
+    m <- glmmTMB(Reaction ~ Days + (1 | Subject), sleepstudy)
+    msg <- "required variables missing from `newdata`: Days"
+    expect_error(predict(m, newdata = data.frame(Subject = NA), re.form = NA),
+                 msg, fixed = TRUE)
+    expect_error(predict(m, newdata = data.frame(Subject = "308")),
+                 msg, fixed = TRUE)
+})
