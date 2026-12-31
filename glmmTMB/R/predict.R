@@ -499,6 +499,7 @@ predict.glmmTMB <- function(object,
     if (pop_pred) {
       for (nm in c("Z", "Zzi", "Zdisp")) {
         Z <- TMBStruc$data.tmb[[nm]]
+        ## w indexes new rows for prediction
         Z@x[(Z@i + 1L) %in% w] <- 0
         TMBStruc$data.tmb[[nm]] <- Z
       }
