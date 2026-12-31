@@ -120,6 +120,12 @@
   } % user-visible changes
   \subsection{BUG FIXES}{
     \itemize{
+      \item \code{predict()} now uses the priors of the original fit
+      when \code{newdata}, \code{newparams}, or population-level
+      prediction require the model to be rebuilt; previously they were
+      dropped, which changed conditional predictions and (with
+      \code{REML = TRUE}) the estimates of fixed effects used in
+      predictions
       \item \code{residuals(., type = "dunn-smyth")} now uses the CDF of
       the zero-inflated distribution for models with zero-inflation;
       previously it used the distribution without zero-inflation,

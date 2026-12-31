@@ -258,3 +258,23 @@ test_that("fixef_disp priors with named and blank coef (GH #1372)", {
 })
 
 
+
+test_that("predict uses the priors from the original fit", {
+  data(sleepstudy, package = "lme4")
+  prior <- data.frame(prior = c("normal(0,1)", "gamma(10,1)"),
+                      class = c("fixef", "ranef"),
+                      coef = c("Days", "Subject"))
+  for (REML in c(FALSE, TRUE)) {
+    m <- glmmTMB(Reaction ~ Days + (1 | Subject), sleepstudy,
+                 REML = REML, priors = prior)
+    ## rebuilt model (newdata) matches the fitted one
+    expect_equal(unname(predict(m, newdata = sleepstudy)),
+                 unname(predict(m)), tolerance = 1e-5)
+  }
+})
+
+## FIXME: once the population-level prediction fix for GH #983 is also
+## merged, add this check to the loop above (it fails for REML without it):
+##   expect_equal(unname(predict(m, newdata = sleepstudy, re.form = NA)),
+##                unname(drop(model.matrix(~Days, sleepstudy) %*% fixef(m)$cond)),
+##                tolerance = 1e-5)

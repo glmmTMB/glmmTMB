@@ -451,9 +451,24 @@ predict.glmmTMB <- function(object,
                              map=omi$map,
                              sparseX=omi$sparseX,
                              old_smooths = old_smooths,
-                             ## don't need priors when predicting ...
+                             ## processed priors are copied in below
                              priors = NULL)
                   )
+
+    ## Priors affect the conditional modes (and, under REML, the fixed
+    ## effects), so use the ones from the original fit. Copy the processed
+    ## values: their parameter indices match the fitted parameter vectors.
+    prior_nms <- intersect(c(prior_ivars, prior_fvars,
+                             "rtmb_prior_distrib_name", "rtmb_prior_whichpar_name"),
+                           names(object$obj$env$data))
+    prior_data <- object$obj$env$data[prior_nms]
+    ## MakeADFun() stores factors as 0-based codes with a 'levels' attribute,
+    ## which it does not accept as input
+    prior_data <- lapply(prior_data, function(x) {
+      lv <- attr(x, "levels")
+      if (is.null(lv) || is.factor(x)) x else factor(lv[x + 1], levels = lv)
+    })
+    TMBStruc$data.tmb[prior_nms] <- prior_data
 
     ## drop rank-deficient columns if necessary
     for (nm in c("", "zi", "disp")) {
