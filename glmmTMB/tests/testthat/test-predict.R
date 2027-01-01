@@ -792,7 +792,8 @@ test_that("latent variables have no population-level prediction", {
     }
 })
 
-test_that("population-level prediction retains zi and disp smooths", {
+test_that("population-level prediction retains disp smooths", {
+    skip_on_cran()
     set.seed(101)
     dd <- data.frame(x = runif(400), g = factor(sample(20, 400, replace = TRUE)))
     dd$y <- rnorm(400, sin(6 * dd$x) + rnorm(20)[dd$g],
@@ -814,6 +815,7 @@ test_that("population-level prediction retains zi and disp smooths", {
 })
 
 test_that("population-level prediction retains conditional-model smooths", {
+    skip_on_cran()
     set.seed(101)
     dd <- data.frame(x = runif(400), g = factor(sample(20, 400, replace = TRUE)))
     dd$y <- rnorm(400, sin(6 * dd$x) + rnorm(20)[dd$g], 0.3)
