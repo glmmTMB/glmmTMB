@@ -542,6 +542,18 @@ predict.glmmTMB <- function(object,
       }
     }
 
+    ## Start any estimation of the random effects (which include 'beta' under
+    ## REML) from their fitted values
+    if (pop_pred) {
+      fitted_pars <- object$obj$env$parList(object$fit$par, object$fit$parfull)
+      for (nm in c("beta", "b", "bzi", "bdisp")) {
+        ## (new levels in 'newdata' change the length)
+        if (length(TMBStruc$parameters[[nm]]) == length(fitted_pars[[nm]])) {
+          TMBStruc$parameters[[nm]][] <- fitted_pars[[nm]]
+        }
+      }
+    }
+
     ## For population-level prediction, map the random effects if possible
     ## to skip estimating them. Their values matter under REML (they affect
     ## the fixed-effect estimates) and with retained smooth terms. In those
@@ -551,7 +563,6 @@ predict.glmmTMB <- function(object,
     if (pop_pred) {
       values_matter <- omi$REML || length(unlist(smooth_cols)) > 0
       if (!values_matter || (!se.fit && is.null(newparams))) {
-        fitted_pars <- object$obj$env$parList(object$fit$par, object$fit$parfull)
         for (nm in c("b", "bzi", "bdisp")) {
           n <- length(TMBStruc$parameters[[nm]])
           ## (new levels in 'newdata' change the length)
