@@ -791,3 +791,24 @@ test_that("latent variables have no population-level prediction", {
                      "not compatible with population-level prediction")
     }
 })
+
+test_that("population-level prediction retains zi and disp smooths", {
+    set.seed(101)
+    dd <- data.frame(x = runif(400), g = factor(sample(20, 400, replace = TRUE)))
+    dd$y <- rnorm(400, sin(6 * dd$x) + rnorm(20)[dd$g],
+                  exp(0.5 * sin(6 * dd$x)))
+    nd <- data.frame(x = c(0.25, 0.75))
+    for (REML in c(FALSE, TRUE)) {
+        m <- glmmTMB(y ~ 1 + (1 | g), dispformula = ~ s(x) + (1 | g),
+                     data = dd, REML = REML)
+        ## a new level has zero random effects but keeps the smooth
+        target <- unname(predict(m, newdata = transform(nd, g = "new"),
+                                 type = "disp", allow.new.levels = TRUE))
+        p <- predict(m, newdata = transform(nd, g = NA), re.form = NA,
+                     type = "disp")
+        expect_equal(unname(p), target, tolerance = 1e-5)
+        p <- predict(m, newdata = transform(nd, g = NA), re.form = NA,
+                     type = "disp", se.fit = TRUE)
+        expect_equal(unname(p$fit), target, tolerance = 1e-5)
+    }
+})

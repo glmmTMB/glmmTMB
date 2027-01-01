@@ -36,6 +36,10 @@
       as those in the conditional model. This also affects functions that
       rely on such predictions, e.g. \code{residuals(., re.form = NA)}
       and \code{emmeans()} (GH #983; suggested by Pascal Kueng)
+      \item Smooth terms in \code{ziformula} and \code{dispformula} are
+      still included in population-level predictions. Their values may
+      differ from earlier versions, which estimated them with the
+      conditional-model random effects fixed at zero
       \item With \code{re.form = NA} or \code{~0}, \code{predict()} now
       throws an error if \code{newdata} lacks a fixed-effect variable of
       the conditional model; previously it returned \code{NA}.
