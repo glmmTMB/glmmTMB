@@ -336,6 +336,8 @@ predict.glmmTMB <- function(object,
         ##  are zeroed for the new rows)
         forms <- object$modelInfo$allForm[c("formula", "ziformula", "dispformula")]
         req_vars <- unlist(lapply(forms, function(f) lapply(findbars(f), all.vars)))
+        fixed_vars <- unlist(lapply(forms, function(f) all.vars(nobars(RHSForm(f)))))
+        req_vars <- setdiff(req_vars, fixed_vars)
         for (fnew in setdiff(req_vars, names(newdata))) {
           newdata[[fnew]] <- NA
         }
