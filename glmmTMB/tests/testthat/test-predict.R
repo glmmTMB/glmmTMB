@@ -782,3 +782,12 @@ test_that("population-level prediction without standard errors", {
         expect_equal(unname(p), Xb, tolerance = 1e-5)
     }
 })
+
+test_that("latent variables have no population-level prediction", {
+    data(sleepstudy, package = "lme4")
+    m <- glmmTMB(Reaction ~ Days + (1 | Subject), sleepstudy)
+    for (rf in list(NA, ~0)) {
+        expect_error(predict(m, type = "latent", re.form = rf),
+                     "not compatible with population-level prediction")
+    }
+})

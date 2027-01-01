@@ -41,6 +41,8 @@
       the conditional model; previously it returned \code{NA}.
       The error message for variables missing from \code{newdata} now
       names them
+      \item \code{predict(., type = "latent")} with \code{re.form = NA}
+      or \code{~0} is now an error; previously it returned zeros
       \item When the covariance matrix of the fixed-effect parameters
       contains \code{NA}/\code{NaN} values (e.g. because a random-effects
       variance is estimated as nearly zero), \code{vcov()} and the

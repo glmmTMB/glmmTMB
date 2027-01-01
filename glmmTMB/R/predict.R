@@ -188,6 +188,10 @@ predict.glmmTMB <- function(object,
   }
   type <- match.arg(type)
 
+  if (type == "latent" && pop_pred) {
+      stop('type="latent" is not compatible with population-level prediction (re.form = NA or ~0)')
+  }
+
   if (type == "probs") {
       if (family(object)$family != "ordinal") {
           stop('type="probs" is only available for the ordinal family')
