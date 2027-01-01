@@ -19,7 +19,7 @@
 
 \item{type}{(character) residual type}
 
-\item{re.form}{\code{NULL} to specify individual-level predictions; \code{~0} or \code{NA} to specify population-level predictions (i.e., setting all random effects in the conditional, zero-inflation, and dispersion models to zero)}
+\item{re.form}{\code{NULL} to specify individual-level predictions; \code{~0} or \code{NA} to specify population-level predictions (i.e., setting all random effects in the conditional, zero-inflation, and dispersion models to zero). Smooth terms (e.g. \code{s(x)}) are retained, including group-effect smooths (\code{bs = "re"} or \code{"fs"}), which trigger a warning.}
 
 \item{\dots}{for method compatibility (unused arguments will throw an error)}
 }

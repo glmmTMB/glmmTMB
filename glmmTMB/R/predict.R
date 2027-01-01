@@ -99,7 +99,7 @@ assertIdenticalModels <- function(data.tmb1, data.tmb0, allow.new.levels=FALSE) 
 ##' @param aggregate (optional factor vector) sum the elements with matching factor levels
 ##' @param do.bias.correct (logical) should aggregated predictions use Taylor expanded estimate of nonlinear contribution of random effects (see details)
 ##' @param bias.correct.control a list sent to TMB's function \code{sdreport()}. See documentation there.
-##' @param re.form \code{NULL} to specify individual-level predictions; \code{~0} or \code{NA} to specify population-level predictions (i.e., setting all random effects in the conditional, zero-inflation, and dispersion models to zero)
+##' @param re.form \code{NULL} to specify individual-level predictions; \code{~0} or \code{NA} to specify population-level predictions (i.e., setting all random effects in the conditional, zero-inflation, and dispersion models to zero). Smooth terms (e.g. \code{s(x)}) are retained, including group-effect smooths (\code{bs = "re"} or \code{"fs"}), which trigger a warning.
 ##' @param allow.new.levels allow previously unobserved levels in random-effects variables? see details.
 ##' @param \dots unused - for method compatibility
 ##' @param fast predict without expanding memory (default is TRUE if \code{newdata} and \code{newparams} are NULL and population-level prediction is not being done)
@@ -501,9 +501,21 @@ predict.glmmTMB <- function(object,
     ## Population-level prediction: zero the rows of the random-effects
     ## design matrices for the prediction observations. Fixing 'b' at zero
     ## instead would change the REML estimates of the fixed effects.
-    ## Smooth terms in the zero-inflation and dispersion models are retained.
+    ## Smooth terms are part of the population-level prediction, so their
+    ## columns are retained.
     if (pop_pred) {
-      smooth_cols <- lapply(list(Zzi = TMBStruc$ziList, Zdisp = TMBStruc$dispList),
+      ## ... including smooths that represent group effects, which is
+      ## probably not what the user wants
+      group_smooth <- vapply(unlist(lapply(omi$reTrms, function(x) x$smooth_info),
+                                    recursive = FALSE),
+                             function(s) inherits(s$sm, c("random.effect", "fs.interaction")),
+                             logical(1))
+      if (any(group_smooth)) {
+        warning("group-effect smooths (bs = \"re\" or \"fs\") are included ",
+                "in population-level predictions")
+      }
+      smooth_cols <- lapply(list(Z = TMBStruc$condList, Zzi = TMBStruc$ziList,
+                                 Zdisp = TMBStruc$dispList),
                             function(x) unlist(lapply(x$reTrms$smooth_info,
                                                       function(s) s$re$b_ind)))
       for (nm in c("Z", "Zzi", "Zdisp")) {

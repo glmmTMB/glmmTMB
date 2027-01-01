@@ -812,3 +812,23 @@ test_that("population-level prediction retains zi and disp smooths", {
         expect_equal(unname(p$fit), target, tolerance = 1e-5)
     }
 })
+
+test_that("population-level prediction retains conditional-model smooths", {
+    set.seed(101)
+    dd <- data.frame(x = runif(400), g = factor(sample(20, 400, replace = TRUE)))
+    dd$y <- rnorm(400, sin(6 * dd$x) + rnorm(20)[dd$g], 0.3)
+    nd <- data.frame(x = c(0.25, 0.75))
+    for (REML in c(FALSE, TRUE)) {
+        m <- glmmTMB(y ~ s(x) + (1 | g), data = dd, REML = REML)
+        target <- unname(predict(m, newdata = transform(nd, g = "new"),
+                                 allow.new.levels = TRUE))
+        p <- predict(m, newdata = transform(nd, g = NA), re.form = NA)
+        expect_equal(unname(p), target, tolerance = 1e-5)
+        p <- predict(m, newdata = transform(nd, g = NA), re.form = NA,
+                     se.fit = TRUE)
+        expect_equal(unname(p$fit), target, tolerance = 1e-5)
+    }
+    m <- glmmTMB(y ~ s(x) + s(g, bs = "re"), data = dd)
+    expect_warning(predict(m, newdata = transform(nd, g = "1"), re.form = NA),
+                   "group-effect smooths")
+})
