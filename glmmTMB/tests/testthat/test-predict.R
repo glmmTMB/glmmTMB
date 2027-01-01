@@ -759,4 +759,26 @@ test_that("informative error for variables missing from newdata", {
                  msg, fixed = TRUE)
     expect_error(predict(m, newdata = data.frame(Subject = "308")),
                  msg, fixed = TRUE)
+    ## a random-slope variable that is also a fixed effect is still required
+    m2 <- glmmTMB(Reaction ~ Days + (Days | Subject), sleepstudy)
+    expect_error(predict(m2, newdata = data.frame(Subject = NA), re.form = NA),
+                 msg, fixed = TRUE)
+})
+
+test_that("population-level prediction without standard errors", {
+    data(sleepstudy, package = "lme4")
+    nd <- data.frame(Days = c(0, 5), Subject = c(NA, "new"))
+    for (REML in c(FALSE, TRUE)) {
+        m <- glmmTMB(Reaction ~ Days + (Days | Subject), sleepstudy,
+                     dispformula = ~ (1 | Subject), REML = REML)
+        Xb <- drop(cbind(1, nd$Days) %*% fixef(m)$cond)
+        ## with and without new levels
+        for (d in list(nd[1, ], nd)) {
+            p <- predict(m, newdata = d, re.form = NA)
+            expect_equal(unname(p), Xb[seq_len(nrow(d))], tolerance = 1e-5)
+        }
+        ## newparams equal to the estimates
+        p <- predict(m, newdata = nd, newparams = m$fit$par, re.form = NA)
+        expect_equal(unname(p), Xb, tolerance = 1e-5)
+    }
 })

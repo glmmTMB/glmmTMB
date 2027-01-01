@@ -495,9 +495,8 @@ predict.glmmTMB <- function(object,
                           object$obj$env$data, allow.new.levels)
 
     ## Population-level prediction: zero the rows of the random-effects
-    ## design matrices for the prediction observations. 'b' must remain free:
-    ## under REML the fixed effects are integrated out along with 'b',
-    ## so fixing 'b' would change their estimates and standard errors.
+    ## design matrices for the prediction observations. Fixing 'b' at zero
+    ## instead would change the REML estimates of the fixed effects.
     if (pop_pred) {
       for (nm in c("Z", "Zzi", "Zdisp")) {
         Z <- TMBStruc$data.tmb[[nm]]
@@ -527,6 +526,23 @@ predict.glmmTMB <- function(object,
         if (length(mapind)>0) {
           TMBStruc$parameters[[i]][mapind] <- full_pars[[i]][mapind]
         }
+      }
+    }
+
+    ## For population-level prediction the values of the random effects don't
+    ## affect the new rows, so map them if possible to skip estimating them.
+    ## Under REML they affect the fixed-effect estimates, so they must be
+    ## mapped at their fitted values (which don't apply to 'newparams'), and
+    ## standard errors require them to be free (mapping would give standard
+    ## errors conditional on the random effects).
+    if (pop_pred && (!omi$REML || (!se.fit && is.null(newparams)))) {
+      fitted_pars <- object$obj$env$parList(object$fit$par, object$fit$parfull)
+      for (nm in c("b", "bzi", "bdisp")) {
+        n <- length(TMBStruc$parameters[[nm]])
+        ## (new levels in 'newdata' change the length)
+        if (n == 0 || (omi$REML && n != length(fitted_pars[[nm]]))) next
+        TMBStruc$parameters[[nm]][] <- if (omi$REML) fitted_pars[[nm]] else 0
+        TMBStruc$mapArg[[nm]] <- factor(rep(NA, n))
       }
     }
 
