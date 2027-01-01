@@ -35,7 +35,10 @@
       \code{ziformula} and \code{dispformula} are now omitted as well
       as those in the conditional model. This also affects functions that
       rely on such predictions, e.g. \code{residuals(., re.form = NA)}
-      and \code{emmeans()} (GH #983; suggested by Pascal Kueng)
+      and \code{emmeans()} (GH #983; suggested by Pascal Kueng).
+      Population-level prediction can now be slower, substantially so
+      (about 5-fold in a benchmark) for models with smooth terms when
+      \code{se.fit = TRUE}
       \item Population-level predictions now include smooth terms.
       Previously the penalized (wiggly) part of smooths in the
       conditional model was omitted. Values for smooths in
