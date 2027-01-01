@@ -832,3 +832,29 @@ test_that("population-level prediction retains conditional-model smooths", {
     expect_warning(predict(m, newdata = transform(nd, g = "1"), re.form = NA),
                    "group-effect smooths")
 })
+
+test_that("population-level prediction retains zi smooths", {
+    skip_on_cran()
+    set.seed(20270101)
+    dd <- data.frame(x = runif(1000),
+                     g = factor(sample(20, 1000, replace = TRUE)))
+    dd$y <- rpois(1000, 5) *
+        rbinom(1000, 1, 1 - plogis(-1 + sin(6 * dd$x) + rnorm(20)[dd$g]))
+    nd <- data.frame(x = c(0.25, 0.75))
+    for (REML in c(FALSE, TRUE)) {
+        m <- glmmTMB(y ~ 1, ziformula = ~ s(x) + (1 | g),
+                     family = poisson, data = dd, REML = REML)
+        ## a new level has zero random effects but keeps the smooth
+        ref <- predict(m, newdata = transform(nd, g = "new"), type = "zlink",
+                       se.fit = TRUE, allow.new.levels = TRUE)
+        p <- predict(m, newdata = transform(nd, g = NA), re.form = NA,
+                     type = "zlink")
+        expect_equal(unname(p), unname(ref$fit), tolerance = 1e-5)
+        p <- predict(m, newdata = transform(nd, g = NA), re.form = NA,
+                     type = "zlink", se.fit = TRUE)
+        expect_equal(unname(p$fit), unname(ref$fit), tolerance = 1e-5)
+        ## standard errors omit the among-group variance
+        expect_equal(unname(ref$se.fit^2 - p$se.fit^2),
+                     rep(VarCorr(m)$zi$g[1, 1], 2), tolerance = 1e-2)
+    }
+})
