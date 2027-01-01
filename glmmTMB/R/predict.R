@@ -99,7 +99,7 @@ assertIdenticalModels <- function(data.tmb1, data.tmb0, allow.new.levels=FALSE) 
 ##' @param aggregate (optional factor vector) sum the elements with matching factor levels
 ##' @param do.bias.correct (logical) should aggregated predictions use Taylor expanded estimate of nonlinear contribution of random effects (see details)
 ##' @param bias.correct.control a list sent to TMB's function \code{sdreport()}. See documentation there.
-##' @param re.form \code{NULL} to specify individual-level predictions; \code{~0} or \code{NA} to specify population-level predictions (i.e., setting all random effects to zero)
+##' @param re.form \code{NULL} to specify individual-level predictions; \code{~0} or \code{NA} to specify population-level predictions (i.e., setting all random effects in the conditional, zero-inflation, and dispersion models to zero). Smooth terms (e.g. \code{s(x)}) are retained, including group-effect smooths (\code{bs = "re"} or \code{"fs"}), which trigger a warning.
 ##' @param allow.new.levels allow previously unobserved levels in random-effects variables? see details.
 ##' @param \dots unused - for method compatibility
 ##' @param fast predict without expanding memory (default is TRUE if \code{newdata} and \code{newparams} are NULL and population-level prediction is not being done)
@@ -187,6 +187,10 @@ predict.glmmTMB <- function(object,
     type <- zitype
   }
   type <- match.arg(type)
+
+  if (type == "latent" && pop_pred) {
+      stop('type="latent" is not compatible with population-level prediction (re.form = NA or ~0)')
+  }
 
   if (type == "probs") {
       if (family(object)$family != "ordinal") {
@@ -332,14 +336,31 @@ predict.glmmTMB <- function(object,
       if (pop_pred) {
         ## add missing components in newdata
         ## (placeholder only to avoid error in model frame construction:
-        ##  value shouldn't matter since all b values will be fixed to NA anyway ...)
-        req_vars <- all.vars(RHSForm(formula(object, reOnly = TRUE)))
+        ##  value shouldn't matter since the random-effects design matrices
+        ##  are zeroed for the new rows)
+        forms <- object$modelInfo$allForm[c("formula", "ziformula", "dispformula")]
+        req_vars <- unlist(lapply(forms, function(f) lapply(findbars(f), all.vars)))
+        fixed_vars <- unlist(lapply(forms, function(f) all.vars(nobars(RHSForm(f)))))
+        req_vars <- setdiff(req_vars, fixed_vars)
         for (fnew in setdiff(req_vars, names(newdata))) {
           newdata[[fnew]] <- NA
         }
       }
       mf$data <- newdata
-      newFr <- eval.parent(mf)
+      newFr <- tryCatch(eval.parent(mf), error = function(e) {
+        ## name any variables that are neither in 'newdata' nor available
+        ## from the formula environment; otherwise report the original error
+        env <- environment(formula(object))
+        vars <- setdiff(all.vars(mf$formula), names(newdata))
+        found <- vapply(vars, function(v) {
+          exists(v, envir = env) && !is.function(get(v, envir = env))
+        }, logical(1))
+        if (!all(found)) {
+          stop("required variables missing from `newdata`: ",
+               paste(vars[!found], collapse = ", "), call. = FALSE)
+        }
+        stop(e)
+      })
     }
 
     omi <- object$modelInfo  ## shorthand ("**o**bject$**m**odel**I**nfo")
@@ -477,6 +498,39 @@ predict.glmmTMB <- function(object,
     assertIdenticalModels(TMBStruc$data.tmb,
                           object$obj$env$data, allow.new.levels)
 
+    ## Population-level prediction: zero the rows of the random-effects
+    ## design matrices for the prediction observations. Fixing 'b' at zero
+    ## instead would change the REML estimates of the fixed effects.
+    ## Smooth terms are part of the population-level prediction, so their
+    ## columns are retained.
+    if (pop_pred) {
+      ## ... including smooths that represent group effects, which is
+      ## probably not what the user wants
+      group_smooth <- vapply(unlist(lapply(omi$reTrms, function(x) x$smooth_info),
+                                    recursive = FALSE),
+                             function(s) inherits(s$sm, c("random.effect", "fs.interaction")),
+                             logical(1))
+      if (any(group_smooth)) {
+        warning("group-effect smooths (bs = \"re\" or \"fs\") are included ",
+                "in population-level predictions")
+      }
+      smooth_cols <- lapply(list(Z = TMBStruc$condList, Zzi = TMBStruc$ziList,
+                                 Zdisp = TMBStruc$dispList),
+                            function(x) unlist(lapply(x$reTrms$smooth_info,
+                                                      function(s) s$re$b_ind)))
+      for (nm in c("Z", "Zzi", "Zdisp")) {
+        Z <- TMBStruc$data.tmb[[nm]]
+        drop <- (Z@i + 1L) %in% w
+        if (length(smooth_cols[[nm]]) > 0) {
+          ## column index of each stored value, for either storage format
+          j <- if (is(Z, "TsparseMatrix")) Z@j + 1L else rep(seq_len(ncol(Z)), diff(Z@p))
+          drop <- drop & !(j %in% smooth_cols[[nm]])
+        }
+        Z@x[drop] <- 0
+        TMBStruc$data.tmb[[nm]] <- Z
+      }
+    }
+
     ## Check that the necessary predictor variables are finite (not NA nor NaN)
     if (se.fit) {
       with(TMBStruc$data.tmb, if(any(!is.finite(X)) |
@@ -500,15 +554,27 @@ predict.glmmTMB <- function(object,
       }
     }
 
-    if (pop_pred) {
+    ## Random effects that are left free could be started at their fitted
+    ## values (a warm start), but in tests this saved only about 5% (REML).
 
-      ## use re.form, ll. 749ff of utils.R to decide which
-      ##  b values to set to zero.  OK to map _all_ values in this case
-      ##  (unless they're in newparams) ?
-      TMBStruc <- within(TMBStruc, {
-        parameters$b[] <- 0
-        mapArg$b <- factor(rep(NA,length(parameters$b)))
-      })
+    ## For population-level prediction, map the random effects if possible
+    ## to skip estimating them. Their values matter under REML (they affect
+    ## the fixed-effect estimates) and with retained smooth terms. In those
+    ## cases they must be mapped at their fitted values (which don't apply
+    ## to 'newparams'), and standard errors require them to be free (mapping
+    ## would give standard errors conditional on the random effects).
+    if (pop_pred) {
+      values_matter <- omi$REML || length(unlist(smooth_cols)) > 0
+      if (!values_matter || (!se.fit && is.null(newparams))) {
+        fitted_pars <- object$obj$env$parList(object$fit$par, object$fit$parfull)
+        for (nm in c("b", "bzi", "bdisp")) {
+          n <- length(TMBStruc$parameters[[nm]])
+          ## (new levels in 'newdata' change the length)
+          if (n == 0 || (values_matter && n != length(fitted_pars[[nm]]))) next
+          TMBStruc$parameters[[nm]][] <- if (values_matter) fitted_pars[[nm]] else 0
+          TMBStruc$mapArg[[nm]] <- factor(rep(NA, n))
+        }
+      }
     }
 
     n_orig <- do.call(openmp, object$modelInfo$parallel)

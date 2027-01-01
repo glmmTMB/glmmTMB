@@ -724,3 +724,139 @@ test_that("prediction covariance retains dimensions and excluded rows", {
                      ignore_attr = TRUE)
     }
 })
+
+test_that("population-level prediction with REML (GH #983)", {
+    data(sleepstudy, package = "lme4")
+    m <- glmmTMB(Reaction ~ Days + (Days | Subject), sleepstudy,
+                 dispformula = ~ (1 | Subject), REML = TRUE)
+    nd <- data.frame(Days = c(0, 5), Subject = NA)
+    X <- cbind(1, nd$Days)
+    p <- predict(m, newdata = nd, re.form = NA, se.fit = TRUE)
+    expect_equal(unname(p$fit), drop(X %*% fixef(m)$cond), tolerance = 1e-5)
+    expect_equal(unname(p$se.fit),
+                 sqrt(diag(X %*% vcov(m)$cond %*% t(X))), tolerance = 1e-5)
+    d <- predict(m, re.form = NA, type = "disp")
+    expect_equal(min(d), max(d))
+})
+
+test_that("population-level prediction omits zi random effects", {
+    data(Salamanders)
+    m <- glmmTMB(count ~ mined + (1 | spp), ziformula = ~ (1 | site),
+                 family = poisson, data = Salamanders)
+    z <- unname(predict(m, re.form = NA, type = "zlink"))
+    expect_equal(z, rep(unname(fixef(m)$zi), nrow(Salamanders)))
+    ## grouping variable used only in ziformula can be omitted
+    expect_equal(unname(predict(m, newdata = data.frame(mined = "no"),
+                                re.form = NA, type = "zlink")),
+                 z[1])
+})
+
+test_that("informative error for variables missing from newdata", {
+    data(sleepstudy, package = "lme4")
+    m <- glmmTMB(Reaction ~ Days + (1 | Subject), sleepstudy)
+    msg <- "required variables missing from `newdata`: Days"
+    expect_error(predict(m, newdata = data.frame(Subject = NA), re.form = NA),
+                 msg, fixed = TRUE)
+    expect_error(predict(m, newdata = data.frame(Subject = "308")),
+                 msg, fixed = TRUE)
+    ## a random-slope variable that is also a fixed effect is still required
+    m2 <- glmmTMB(Reaction ~ Days + (Days | Subject), sleepstudy)
+    expect_error(predict(m2, newdata = data.frame(Subject = NA), re.form = NA),
+                 msg, fixed = TRUE)
+})
+
+test_that("population-level prediction without standard errors", {
+    data(sleepstudy, package = "lme4")
+    nd <- data.frame(Days = c(0, 5), Subject = c(NA, "new"))
+    for (REML in c(FALSE, TRUE)) {
+        m <- glmmTMB(Reaction ~ Days + (Days | Subject), sleepstudy,
+                     dispformula = ~ (1 | Subject), REML = REML)
+        Xb <- drop(cbind(1, nd$Days) %*% fixef(m)$cond)
+        ## with and without new levels
+        for (d in list(nd[1, ], nd)) {
+            p <- predict(m, newdata = d, re.form = NA)
+            expect_equal(unname(p), Xb[seq_len(nrow(d))], tolerance = 1e-5)
+        }
+        ## newparams equal to the estimates
+        p <- predict(m, newdata = nd, newparams = m$fit$par, re.form = NA)
+        expect_equal(unname(p), Xb, tolerance = 1e-5)
+    }
+})
+
+test_that("latent variables have no population-level prediction", {
+    data(sleepstudy, package = "lme4")
+    m <- glmmTMB(Reaction ~ Days + (1 | Subject), sleepstudy)
+    for (rf in list(NA, ~0)) {
+        expect_error(predict(m, type = "latent", re.form = rf),
+                     "not compatible with population-level prediction")
+    }
+})
+
+test_that("population-level prediction retains disp smooths", {
+    skip_on_cran()
+    set.seed(101)
+    dd <- data.frame(x = runif(400), g = factor(sample(20, 400, replace = TRUE)))
+    dd$y <- rnorm(400, sin(6 * dd$x) + rnorm(20)[dd$g],
+                  exp(0.5 * sin(6 * dd$x)))
+    nd <- data.frame(x = c(0.25, 0.75))
+    for (REML in c(FALSE, TRUE)) {
+        m <- glmmTMB(y ~ 1 + (1 | g), dispformula = ~ s(x) + (1 | g),
+                     data = dd, REML = REML)
+        ## a new level has zero random effects but keeps the smooth
+        target <- unname(predict(m, newdata = transform(nd, g = "new"),
+                                 type = "disp", allow.new.levels = TRUE))
+        p <- predict(m, newdata = transform(nd, g = NA), re.form = NA,
+                     type = "disp")
+        expect_equal(unname(p), target, tolerance = 1e-5)
+        p <- predict(m, newdata = transform(nd, g = NA), re.form = NA,
+                     type = "disp", se.fit = TRUE)
+        expect_equal(unname(p$fit), target, tolerance = 1e-5)
+    }
+})
+
+test_that("population-level prediction retains conditional-model smooths", {
+    skip_on_cran()
+    set.seed(101)
+    dd <- data.frame(x = runif(400), g = factor(sample(20, 400, replace = TRUE)))
+    dd$y <- rnorm(400, sin(6 * dd$x) + rnorm(20)[dd$g], 0.3)
+    nd <- data.frame(x = c(0.25, 0.75))
+    for (REML in c(FALSE, TRUE)) {
+        m <- glmmTMB(y ~ s(x) + (1 | g), data = dd, REML = REML)
+        target <- unname(predict(m, newdata = transform(nd, g = "new"),
+                                 allow.new.levels = TRUE))
+        p <- predict(m, newdata = transform(nd, g = NA), re.form = NA)
+        expect_equal(unname(p), target, tolerance = 1e-5)
+        p <- predict(m, newdata = transform(nd, g = NA), re.form = NA,
+                     se.fit = TRUE)
+        expect_equal(unname(p$fit), target, tolerance = 1e-5)
+    }
+    m <- glmmTMB(y ~ s(x) + s(g, bs = "re"), data = dd)
+    expect_warning(predict(m, newdata = transform(nd, g = "1"), re.form = NA),
+                   "group-effect smooths")
+})
+
+test_that("population-level prediction retains zi smooths", {
+    skip_on_cran()
+    set.seed(20270101)
+    dd <- data.frame(x = runif(1000),
+                     g = factor(sample(20, 1000, replace = TRUE)))
+    dd$y <- rpois(1000, 5) *
+        rbinom(1000, 1, 1 - plogis(-1 + sin(6 * dd$x) + rnorm(20)[dd$g]))
+    nd <- data.frame(x = c(0.25, 0.75))
+    for (REML in c(FALSE, TRUE)) {
+        m <- glmmTMB(y ~ 1, ziformula = ~ s(x) + (1 | g),
+                     family = poisson, data = dd, REML = REML)
+        ## a new level has zero random effects but keeps the smooth
+        ref <- predict(m, newdata = transform(nd, g = "new"), type = "zlink",
+                       se.fit = TRUE, allow.new.levels = TRUE)
+        p <- predict(m, newdata = transform(nd, g = NA), re.form = NA,
+                     type = "zlink")
+        expect_equal(unname(p), unname(ref$fit), tolerance = 1e-5)
+        p <- predict(m, newdata = transform(nd, g = NA), re.form = NA,
+                     type = "zlink", se.fit = TRUE)
+        expect_equal(unname(p$fit), unname(ref$fit), tolerance = 1e-5)
+        ## standard errors omit the among-group variance
+        expect_equal(unname(ref$se.fit^2 - p$se.fit^2),
+                     rep(VarCorr(m)$zi$g[1, 1], 2), tolerance = 1e-2)
+    }
+})

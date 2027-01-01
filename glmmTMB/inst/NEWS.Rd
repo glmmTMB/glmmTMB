@@ -26,6 +26,34 @@
   } % new features
   \subsection{USER-VISIBLE CHANGES}{
     \itemize{
+      \item Population-level prediction (\code{re.form = NA} or
+      \code{~0}) now omits random effects by zeroing the corresponding
+      rows of the random-effects design matrices, rather than by fixing
+      the random effects at zero. This changes two sets of results: for
+      models fitted with \code{REML = TRUE}, predictions and (especially)
+      standard errors were previously wrong; and random effects in
+      \code{ziformula} and \code{dispformula} are now omitted as well
+      as those in the conditional model. This also affects functions that
+      rely on such predictions, e.g. \code{residuals(., re.form = NA)}
+      and \code{emmeans()} (GH #983; suggested by Pascal Kueng).
+      Population-level prediction can now be slower, substantially so
+      (about 5-fold in a benchmark) for models with smooth terms when
+      \code{se.fit = TRUE}
+      \item Population-level predictions now include smooth terms.
+      Previously the penalized (wiggly) part of smooths in the
+      conditional model was omitted. Values for smooths in
+      \code{ziformula} and \code{dispformula} may also differ from
+      earlier versions, which estimated them with the conditional-model
+      random effects fixed at zero. Group-effect smooths
+      (\code{bs = "re"} or \code{"fs"}) are included as well, with a
+      warning
+      \item With \code{re.form = NA} or \code{~0}, \code{predict()} now
+      throws an error if \code{newdata} lacks a fixed-effect variable of
+      the conditional model; previously it returned \code{NA}.
+      The error message for variables missing from \code{newdata} now
+      names them
+      \item \code{predict(., type = "latent")} with \code{re.form = NA}
+      or \code{~0} is now an error; previously it returned zeros
       \item When the covariance matrix of the fixed-effect parameters
       contains \code{NA}/\code{NaN} values (e.g. because a random-effects
       variance is estimated as nearly zero), \code{vcov()} and the
